@@ -1,0 +1,10 @@
+{
+  "rdc_files": [],
+  "code_refs": [
+    {
+      "path": "D:/GithubIO/static/demos/octahedral-normal-encoding.html",
+      "note": "八面体法线压缩单文件交互演示（分步动画 + 3D/RG 双向探针 + 量化误差与高光球对比）"
+    }
+  ],
+  "notes": "交互式科普教学示范文章。遵循 content/posts/科普教学/SKILL.md 接入流程，通过 {{< htmlview >}} 短代码嵌入 static/demos/ 下的单文件 HTML。"
+}

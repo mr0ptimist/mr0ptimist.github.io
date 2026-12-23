@@ -1,0 +1,2226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>八面体法线压缩（Octahedral Normal Encoding）— G-Buffer RG 通道交互图解</title>
+<style>
+  :root {
+    --theme: #ffffff;
+    --entry: #ffffff;
+    --code-bg: #f5f5f5;
+    --code-block-bg: #1c1d21;
+    --primary: #1e1e1e;
+    --content: #1f1f1f;
+    --secondary: #6c6c6c;
+    --tertiary: #d6d6d6;
+    --border: #e5e5e5;
+    --canvas-bg: #fafafa;
+    --canvas-border: #e2e2e2;
+    --surface-subtle: #f8f8f9;
+    --callout-bg: #f7f7f8;
+
+    /* 克制语义色（仅用于几何图元与数据区分） */
+    --sem-vec: #2563eb;
+    --sem-pos: #0f766e;
+    --sem-fold: #b45309;
+    --sem-err: #be123c;
+    --sem-muted-line: rgba(30, 30, 30, 0.14);
+
+    --radius: 8px;
+    --mono: 'JetBrains Mono', 'Cascadia Code', 'Consolas', 'Courier New', monospace;
+    --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    color-scheme: light;
+  }
+
+  :root[data-theme="dark"] {
+    --theme: #1d1e20;
+    --entry: #2e2e33;
+    --code-bg: #37383e;
+    --code-block-bg: #26272b;
+    --primary: #dadadb;
+    --content: #c4c4c5;
+    --secondary: #9b9c9d;
+    --tertiary: #414244;
+    --border: #333333;
+    --canvas-bg: #161719;
+    --canvas-border: #333338;
+    --surface-subtle: #25262a;
+    --callout-bg: #27282d;
+
+    --sem-vec: #60a5fa;
+    --sem-pos: #34d399;
+    --sem-fold: #f59e0b;
+    --sem-err: #fb7185;
+    --sem-muted-line: rgba(218, 218, 219, 0.16);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--theme);
+    color: var(--content);
+    font-family: var(--sans);
+    line-height: 1.65;
+    font-size: 15px;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  a { color: var(--primary); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: var(--code-bg);
+    color: var(--primary);
+    padding: 0.12em 0.42em;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+
+  .wrap {
+    max-width: 1060px;
+    margin: 0 auto;
+    padding: 0 22px;
+  }
+
+  /* Top Nav (PaperMod 极简毛玻璃顶栏) */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: color-mix(in srgb, var(--theme) 82%, transparent);
+    backdrop-filter: blur(16px) saturate(140%);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    max-width: 1060px;
+    margin: 0 auto;
+    padding: 10px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--primary);
+    letter-spacing: 0.02em;
+  }
+  .nav-right {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .nav-links {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+  .nav-links a { color: var(--secondary); }
+  .nav-links a:hover { color: var(--primary); text-decoration: none; }
+
+  /* Hero */
+  .hero {
+    padding: 44px 0 36px;
+    border-bottom: 1px solid var(--border);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--secondary);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 14px;
+  }
+  .hero h1 {
+    font-size: clamp(26px, 3.6vw, 36px);
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    margin-bottom: 12px;
+    color: var(--primary);
+  }
+  .hero-sub {
+    font-size: 15.5px;
+    color: var(--secondary);
+    max-width: 760px;
+    margin-bottom: 24px;
+  }
+  .hero-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+  }
+  .metric-card {
+    background: var(--entry);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .metric-val {
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--primary);
+    margin-bottom: 4px;
+  }
+  .metric-label { font-size: 13px; color: var(--secondary); }
+
+  /* Sections */
+  section {
+    padding: 40px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .sec-tag {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 6px;
+  }
+  h2 {
+    font-size: 23px;
+    color: var(--primary);
+    margin-bottom: 10px;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+  }
+  p.lead {
+    color: var(--secondary);
+    max-width: 820px;
+    margin-bottom: 20px;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    background: var(--entry);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .card-title {
+    font-weight: 600;
+    color: var(--primary);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14.5px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  /* Formula box */
+  .formula-box {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--primary);
+    border-radius: 6px;
+    padding: 12px 14px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--primary);
+    overflow-x: auto;
+    margin: 10px 0;
+    line-height: 1.7;
+  }
+  .formula-box .f-em { color: var(--sem-pos); font-weight: 600; }
+  .formula-box .f-am { color: var(--sem-fold); font-weight: 600; }
+
+  /* Interactive Demo Shell */
+  .demo-shell {
+    background: var(--entry);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    margin-top: 14px;
+  }
+  .demo-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--code-bg);
+    border-bottom: 1px solid var(--border);
+  }
+  .demo-title {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--primary);
+  }
+  .btn-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  button {
+    font-family: var(--sans);
+    font-size: 12.5px;
+    background: var(--entry);
+    color: var(--primary);
+    border: 1px solid var(--tertiary);
+    border-radius: 6px;
+    padding: 5px 11px;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 100ms ease-out;
+  }
+  button:hover {
+    background: var(--surface-subtle);
+    border-color: var(--secondary);
+  }
+  button:active { transform: scale(0.96); }
+  button.active, button.primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--theme);
+    font-weight: 600;
+  }
+  button.play-btn.playing {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--theme);
+  }
+
+  .canvas-stage {
+    position: relative;
+    padding: 14px;
+    background: var(--surface-subtle);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    border-radius: 6px;
+    background: var(--canvas-bg);
+    border: 1px solid var(--canvas-border);
+    touch-action: none;
+  }
+  .canvas-split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  @media (max-width: 760px) {
+    .canvas-split { grid-template-columns: 1fr; }
+  }
+  .canvas-box-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--secondary);
+  }
+
+  /* Legend bar */
+  .legend-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
+    padding: 9px 14px;
+    background: var(--code-bg);
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--secondary);
+  }
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+
+  /* Controls & Readout */
+  .controls-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    padding: 12px 14px;
+    background: var(--entry);
+    border-top: 1px solid var(--border);
+  }
+  .ctrl-item label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: var(--secondary);
+    margin-bottom: 6px;
+  }
+  .ctrl-item label span.val {
+    font-family: var(--mono);
+    color: var(--primary);
+    font-weight: 600;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+  .readout-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 8px;
+    padding: 10px 14px;
+    background: var(--surface-subtle);
+    border-top: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .ro-cell {
+    background: var(--entry);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 10px;
+  }
+  .ro-key {
+    font-size: 11px;
+    color: var(--secondary);
+    margin-bottom: 2px;
+  }
+  .ro-val {
+    color: var(--primary);
+    font-weight: 600;
+  }
+  .rg-chip {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    vertical-align: -2px;
+    margin-right: 6px;
+    border: 1px solid var(--tertiary);
+  }
+
+  /* Step narrative bar */
+  .step-desc {
+    padding: 10px 14px;
+    background: var(--entry);
+    border-top: 1px solid var(--border);
+    font-size: 13.5px;
+    color: var(--content);
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .step-pill {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--theme);
+    background: var(--primary);
+    padding: 2px 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  /* Code blocks (PaperMod 统一深色代码块) */
+  .code-tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  pre.code-block {
+    background: var(--code-block-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.65;
+    color: #d4d4d8;
+  }
+  .kw { color: #c084fc; font-weight: 600; }
+  .fn { color: #93c5fd; }
+  .st { color: #6ee7b7; }
+  .cm { color: #8b8d94; font-style: italic; }
+  .nr { color: #fcd34d; }
+  .op { color: #f9a8d4; }
+
+  /* Tables */
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--entry);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  th, td {
+    padding: 10px 14px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  th {
+    background: var(--code-bg);
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--primary);
+    font-weight: 600;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr.hl-row td { background: var(--surface-subtle); font-weight: 500; }
+  .tag-good { color: var(--sem-pos); font-weight: 600; }
+  .tag-warn { color: var(--sem-fold); font-weight: 600; }
+  .tag-bad  { color: var(--sem-err); font-weight: 600; }
+
+  .callout {
+    background: var(--callout-bg);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--primary);
+    border-radius: var(--radius);
+    padding: 13px 16px;
+    margin-top: 14px;
+    font-size: 13.5px;
+    color: var(--content);
+  }
+  .callout strong { color: var(--primary); }
+
+  footer {
+    padding: 28px 0 40px;
+    color: var(--secondary);
+    font-size: 13px;
+  }
+  .footer-inner {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+</style>
+<script>
+/* 自动同步父页面（PaperMod）亮/暗主题；独立打开时跟随系统并支持右上角手动切换 */
+(function syncHostTheme() {
+  const root = document.documentElement;
+  function apply(mode) {
+    if (mode === 'dark') root.setAttribute('data-theme', 'dark');
+    else root.removeAttribute('data-theme');
+    window.dispatchEvent(new CustomEvent('blog-theme-change'));
+  }
+  window.__setDemoTheme = apply;
+  try {
+    const parentRoot = window.parent && window.parent !== window ? window.parent.document.documentElement : null;
+    if (parentRoot) {
+      apply(parentRoot.getAttribute('data-theme'));
+      new MutationObserver(() => apply(parentRoot.getAttribute('data-theme')))
+        .observe(parentRoot, { attributes: true, attributeFilter: ['data-theme'] });
+      return;
+    }
+  } catch (_) {}
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  apply(mq.matches ? 'dark' : 'light');
+  mq.addEventListener('change', (e) => apply(e.matches ? 'dark' : 'light'));
+})();
+</script>
+</head>
+<body>
+
+<nav class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">OCTAHEDRAL NORMAL // G-BUFFER RG</div>
+    <div class="nav-right">
+      <div class="nav-links">
+        <a href="#problem">为什么压缩</a>
+        <a href="#concept">核心几何</a>
+        <a href="#step-demo">分步演示</a>
+        <a href="#probe-demo">双向探针</a>
+        <a href="#quant-demo">量化与高光</a>
+        <a href="#code">Shader 代码</a>
+        <a href="#tradeoffs">方案对比</a>
+        <a href="#cheatsheet">速查表</a>
+      </div>
+      <button id="themeToggleBtn" type="button" title="切换亮/暗外观">◐ 主题</button>
+    </div>
+  </div>
+</nav>
+
+<!-- 1. HERO -->
+<header class="hero">
+  <div class="wrap">
+    <div class="badge">Deferred Shading · G-Buffer 法线编码</div>
+    <h1>八面体法线压缩（Octahedral Normal Encoding）</h1>
+    <p class="hero-sub">
+      在延迟渲染的 G-Buffer 中，只用 <strong>2 个通道（R, G）</strong> 就能无奇点、全向均匀地存下完整的 3D 世界空间单位法线 <code>(x, y, z)</code>——把省出来的 B、A 通道直接还给 Roughness、Metallic 等 PBR 参数。
+    </p>
+    <div class="hero-metrics">
+      <div class="metric-card">
+        <div class="metric-val">3 → 2 通道</div>
+        <div class="metric-label">仅占 G-Buffer 的 RG 通道，显存与带宽直接省 33%</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">~6-8 ALU</div>
+        <div class="metric-label">零三角函数（无 sin/cos/atan2），纯加减乘除与 abs</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">全向无奇点</div>
+        <div class="metric-label">支持完整 3D 球面（含 ±Z），无球面坐标两极畸变</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">0.35° / 0.005°</div>
+        <div class="metric-label">R10G10 / R16G16 最大角度误差，满足高精度 PBR 高光</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- 2. PROBLEM -->
+<section id="problem">
+  <div class="wrap">
+    <div class="sec-tag">01 // THE PROBLEM</div>
+    <h2>为什么 G-Buffer 执着于把法线塞进 RG 两通道？</h2>
+    <p class="lead">
+      延迟渲染会把场景几何属性先写入多张 Render Target（G-Buffer），再在光照阶段全屏读取。每个像素每多占 1 个通道，4K 分辨率下就是数十 MB 的显存与每帧数 GB/s 的带宽开销。单位法线虽然有 3 个分量 <code>(x, y, z)</code>，但因为满足约束 <code>x² + y² + z² = 1</code>，本质上只有 <strong>2 个自由度</strong>。
+    </p>
+
+    <div class="card" style="margin-bottom: 16px;">
+      <div class="card-title">典型 G-Buffer 通道布局对比（1 张 32-bit RGBA 纹理怎么榨干）</div>
+      <svg viewBox="0 0 880 155" style="width:100%;height:auto" role="img" aria-label="G-Buffer 通道布局对比">
+        <text x="12" y="26" fill="var(--secondary)" font-family="monospace" font-size="12">传统存法 (浪费 B 通道)</text>
+        <rect x="12" y="36" width="180" height="34" rx="5" fill="var(--code-bg)" stroke="var(--sem-err)" stroke-width="1.4"/>
+        <text x="102" y="57" fill="var(--primary)" text-anchor="middle" font-family="monospace" font-size="12">R: Normal.X</text>
+        <rect x="198" y="36" width="180" height="34" rx="5" fill="var(--code-bg)" stroke="var(--sem-err)" stroke-width="1.4"/>
+        <text x="288" y="57" fill="var(--primary)" text-anchor="middle" font-family="monospace" font-size="12">G: Normal.Y</text>
+        <rect x="384" y="36" width="180" height="34" rx="5" fill="var(--code-bg)" stroke="var(--sem-err)" stroke-width="1.4"/>
+        <text x="474" y="57" fill="var(--primary)" text-anchor="middle" font-family="monospace" font-size="12">B: Normal.Z</text>
+        <rect x="570" y="36" width="180" height="34" rx="5" fill="var(--surface-subtle)" stroke="var(--tertiary)" stroke-width="1.2"/>
+        <text x="660" y="57" fill="var(--secondary)" text-anchor="middle" font-family="monospace" font-size="12">A: Roughness</text>
+        <text x="765" y="57" fill="var(--sem-err)" font-family="sans-serif" font-size="12">Metallic 塞不下了!</text>
+
+        <text x="12" y="100" fill="var(--sem-pos)" font-family="monospace" font-size="12">八面体压缩 (法线仅占 RG，腾出 B+A)</text>
+        <rect x="12" y="110" width="180" height="34" rx="5" fill="var(--code-bg)" stroke="var(--sem-pos)" stroke-width="1.6"/>
+        <text x="102" y="131" fill="var(--primary)" text-anchor="middle" font-family="monospace" font-size="12">R: OctNormal.U</text>
+        <rect x="198" y="110" width="180" height="34" rx="5" fill="var(--code-bg)" stroke="var(--sem-pos)" stroke-width="1.6"/>
+        <text x="288" y="131" fill="var(--primary)" text-anchor="middle" font-family="monospace" font-size="12">G: OctNormal.V</text>
+        <rect x="384" y="110" width="180" height="34" rx="5" fill="var(--surface-subtle)" stroke="var(--secondary)" stroke-width="1.3"/>
+        <text x="474" y="131" fill="var(--primary)" text-anchor="middle" font-family="monospace" font-size="12">B: Roughness</text>
+        <rect x="570" y="110" width="180" height="34" rx="5" fill="var(--surface-subtle)" stroke="var(--secondary)" stroke-width="1.3"/>
+        <text x="660" y="131" fill="var(--primary)" text-anchor="middle" font-family="monospace" font-size="12">A: Metallic / AO</text>
+        <text x="765" y="131" fill="var(--sem-pos)" font-family="sans-serif" font-size="12">或单独 R16G16 高精度</text>
+      </svg>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <div class="card-title"><span class="dot" style="background:var(--sem-err)"></span>直接丢弃 Z：半残</div>
+        <p style="color:var(--secondary);font-size:13.5px">
+          用 <code>z = sqrt(1 - x² - y²)</code> 只能恢复 <code>z ≥ 0</code> 的半球，强迫法线待在 View Space；且一旦法线贴图扰动导致微表面朝向背面，<code>z &lt; 0</code> 会被错误翻转。
+        </p>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="dot" style="background:var(--sem-fold)"></span>球面坐标 (θ, φ)：慢且偏</div>
+        <p style="color:var(--secondary);font-size:13.5px">
+          编码要算 <code>atan2</code>、<code>acos</code>，解码要算 <code>sin</code>、<code>cos</code>；更糟的是两极被拉伸成整条纹理边，赤道与两极的采样密度严重失衡。
+        </p>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="dot" style="background:var(--sem-pos)"></span>八面体映射：工业标准</div>
+        <p style="color:var(--secondary);font-size:13.5px">
+          把单位球投影到正八面体再展开成正方形。全方向（含世界空间 ±Z）无奇点、面积畸变极小、编解码只需要几条极轻量的 ALU 指令。
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. CORE CONCEPT -->
+<section id="concept">
+  <div class="wrap">
+    <div class="sec-tag">02 // CORE GEOMETRY</div>
+    <h2>核心思想：L1 投影 + 下半球对角折叠</h2>
+    <p class="lead">
+      想象把地球仪（单位球）先塞进一个<strong>正八面体</strong>（8 个等边三角形面组成，顶点在 <code>±X, ±Y, ±Z</code>），再把八面体沿着底部的 4 条棱剪开、拍扁成一个 <code>[-1, 1]²</code> 的正方形。
+    </p>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span class="dot" style="background:var(--sem-vec)"></span>步骤 1：L1 归一化（球面 → 八面体）</div>
+        <p style="color:var(--secondary);font-size:13.5px;margin-bottom:8px">
+          正八面体表面满足方程 <code>|x| + |y| + |z| = 1</code>（即 L1 单位球）。因此把任意单位法线 <code>n</code> 除以它的 L1 范数，就沿原点射线精确落在了八面体表面上：
+        </p>
+        <div class="formula-box">
+          p = n / (|n.x| + |n.y| + |n.z|)
+        </div>
+        <p style="color:var(--secondary);font-size:13px">
+          这一步是一一对应的双射，没有任何信息丢失。
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="dot" style="background:var(--sem-fold)"></span>步骤 2：拍扁与下半球折叠（八面体 → 正方形）</div>
+        <p style="color:var(--secondary);font-size:13.5px;margin-bottom:8px">
+          <strong>上半球（n.z ≥ 0）</strong>：直接丢掉 <code>p.z</code>，<code>(p.x, p.y)</code> 正好填满中央菱形 <code>|u|+|v| ≤ 1</code>。<br>
+          <strong>下半球（n.z &lt; 0）</strong>：若直接取 <code>(p.x, p.y)</code> 会和上半球重叠！所以沿 4 条菱形斜边向外翻折，正好无缝填满正方形的 4 个角：
+        </p>
+        <div class="formula-box">
+          <span class="f-am">if (n.z &lt; 0)</span>:<br>
+          &nbsp;&nbsp;u' = (1 - |p.y|) * <span class="f-em">signNotZero</span>(p.x)<br>
+          &nbsp;&nbsp;v' = (1 - |p.x|) * <span class="f-em">signNotZero</span>(p.y)
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="card-title">展开几何图解：8 个八面体三角形如何铺满 <code>[-1, 1]²</code> 正方形</div>
+      <div class="grid-2" style="align-items:center">
+        <div>
+          <svg viewBox="0 0 360 300" style="width:100%;height:auto" role="img" aria-label="八面体展开到正方形的折叠示意图">
+            <rect x="55" y="25" width="250" height="250" fill="var(--surface-subtle)" stroke="var(--secondary)" stroke-width="1.4"/>
+            <polygon points="180,25 305,25 305,150" fill="color-mix(in srgb, var(--sem-fold) 14%, transparent)" stroke="var(--sem-fold)" stroke-width="1" stroke-dasharray="4 3"/>
+            <polygon points="55,25 180,25 55,150" fill="color-mix(in srgb, var(--sem-fold) 14%, transparent)" stroke="var(--sem-fold)" stroke-width="1" stroke-dasharray="4 3"/>
+            <polygon points="55,150 55,275 180,275" fill="color-mix(in srgb, var(--sem-fold) 14%, transparent)" stroke="var(--sem-fold)" stroke-width="1" stroke-dasharray="4 3"/>
+            <polygon points="305,150 305,275 180,275" fill="color-mix(in srgb, var(--sem-fold) 14%, transparent)" stroke="var(--sem-fold)" stroke-width="1" stroke-dasharray="4 3"/>
+            <polygon points="180,25 305,150 180,275 55,150" fill="color-mix(in srgb, var(--sem-vec) 12%, transparent)" stroke="var(--sem-vec)" stroke-width="1.8"/>
+            <line x1="55" y1="150" x2="305" y2="150" stroke="var(--tertiary)" stroke-width="1"/>
+            <line x1="180" y1="25" x2="180" y2="275" stroke="var(--tertiary)" stroke-width="1"/>
+            <path d="M 222 108 L 265 65" stroke="var(--sem-fold)" stroke-width="1.8" marker-end="url(#arr)"/>
+            <path d="M 138 108 L 95 65" stroke="var(--sem-fold)" stroke-width="1.8" marker-end="url(#arr)"/>
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--sem-fold)"/>
+              </marker>
+            </defs>
+            <circle cx="180" cy="150" r="4" fill="var(--sem-pos)"/>
+            <text x="180" y="140" fill="var(--sem-pos)" text-anchor="middle" font-family="monospace" font-size="12" font-weight="bold">+Z (0,0)</text>
+            <text x="315" y="154" fill="var(--primary)" font-family="monospace" font-size="12">+X</text>
+            <text x="32" y="154" fill="var(--primary)" font-family="monospace" font-size="12">-X</text>
+            <text x="180" y="17" fill="var(--primary)" text-anchor="middle" font-family="monospace" font-size="12">+Y</text>
+            <text x="180" y="292" fill="var(--primary)" text-anchor="middle" font-family="monospace" font-size="12">-Y</text>
+            <circle cx="305" cy="25" r="3.5" fill="var(--sem-err)"/>
+            <circle cx="55" cy="25" r="3.5" fill="var(--sem-err)"/>
+            <circle cx="55" cy="275" r="3.5" fill="var(--sem-err)"/>
+            <circle cx="305" cy="275" r="3.5" fill="var(--sem-err)"/>
+            <text x="312" y="24" fill="var(--sem-err)" font-family="monospace" font-size="11">-Z</text>
+            <text x="35" y="24" fill="var(--sem-err)" font-family="monospace" font-size="11">-Z</text>
+            <text x="35" y="286" fill="var(--sem-err)" font-family="monospace" font-size="11">-Z</text>
+            <text x="312" y="286" fill="var(--sem-err)" font-family="monospace" font-size="11">-Z</text>
+            <text x="275" y="54" fill="var(--sem-fold)" text-anchor="middle" font-family="sans-serif" font-size="10">z&lt;0 折叠区</text>
+            <text x="180" y="195" fill="var(--primary)" text-anchor="middle" font-family="sans-serif" font-size="11">z≥0 上半球</text>
+          </svg>
+        </div>
+        <div style="font-size:13.5px;color:var(--secondary)">
+          <p style="margin-bottom:10px">
+            <strong style="color:var(--primary)">为什么解码同样极其简单？</strong>
+          </p>
+          <p style="margin-bottom:10px">
+            解码时拿到 <code>oct = rg * 2 - 1</code>，先算出 <code>z = 1 - |u| - |v|</code>：
+          </p>
+          <ul style="padding-left:18px;display:flex;flex-direction:column;gap:6px">
+            <li>如果点在中央菱形内，<code>|u|+|v| ≤ 1</code>，于是 <code>z ≥ 0</code>，说明它原本就在上半球，无需折回！</li>
+            <li>如果点在四个角上，<code>|u|+|v| &gt; 1</code>，算出来的 <code>z &lt; 0</code>，自动暴露它来自下半球！直接按完全相同的对角公式折回（无分支写法仅需两行），最后 <code>normalize(x, y, z)</code> 回到单位球面即可。</li>
+          </ul>
+          <p style="margin-top:10px;color:var(--primary)">
+            注意看四个红点：南极 <code>-Z = (0, 0, -1)</code> 被剪开后对应到正方形的四个顶点 <code>(±1, ±1)</code>，而 4 条菱形边正是赤道 <code>z = 0</code>！
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. STEP-BY-STEP INTERACTIVE DEMO #1 -->
+<section id="step-demo">
+  <div class="wrap">
+    <div class="sec-tag">03 // STEP-BY-STEP WALKTHROUGH</div>
+    <h2>分步拆解：一条法线如何被压进 G-Buffer 的 R、G 通道</h2>
+    <p class="lead">
+      点击<strong>自动播放</strong>或<strong>单步切换</strong>，观察同一条 3D 法线如何经过 L1 投影、平面映射、下半球折叠，最终变成 G-Buffer 里的一对 <code>(R, G)</code> 数值。建议切换“下半球”与“上半球”示例对比折叠过程。
+    </p>
+
+    <div class="demo-shell">
+      <div class="demo-toolbar">
+        <div class="demo-title">演示 1：5 步编码管线（3D 空间 ↔ 2D 八面体平面）</div>
+        <div class="btn-group">
+          <button id="stepPlayBtn" class="play-btn" type="button">▶ 自动播放</button>
+          <button id="stepPrevBtn" type="button">← 上一步</button>
+          <button id="stepNextBtn" type="button">下一步 →</button>
+          <span style="color:var(--tertiary)">|</span>
+          <button class="preset-step active" data-preset="lower" type="button">示例：下半球 (触发折叠)</button>
+          <button class="preset-step" data-preset="upper" type="button">示例：上半球 (直落菱形)</button>
+          <button class="preset-step" data-preset="equator" type="button">示例：赤道 (z=0)</button>
+        </div>
+      </div>
+
+      <div class="canvas-stage">
+        <canvas id="stepCanvas" style="height: 360px;"></canvas>
+      </div>
+
+      <div class="step-desc">
+        <span class="step-pill" id="stepBadge">STEP 1 / 5</span>
+        <span id="stepText">加载中...</span>
+      </div>
+
+      <div class="readout-strip" id="stepReadout">
+        <div class="ro-cell"><div class="ro-key">输入法线 n (L2=1)</div><div class="ro-val" id="roStepN">-</div></div>
+        <div class="ro-cell"><div class="ro-key">L1 投影 p = n / Σ|n|</div><div class="ro-val" id="roStepP">-</div></div>
+        <div class="ro-cell"><div class="ro-key">折叠后 Oct [-1, 1]</div><div class="ro-val" id="roStepOct">-</div></div>
+        <div class="ro-cell"><div class="ro-key">写入 G-Buffer RG [0, 1]</div><div class="ro-val" id="roStepRG">-</div></div>
+      </div>
+
+      <div class="legend-bar">
+        <span class="legend-item"><span class="swatch" style="background:var(--sem-vec)"></span>输入单位法线 n & 上半球菱形 (z≥0)</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--sem-pos)"></span>L1 投影点 p（落在八面体表面）</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--sem-fold)"></span>下半球折叠区域 (z&lt;0) 与翻折轨迹</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--sem-err)"></span>最终落点 / -Z 四角顶点</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. INTERACTIVE LAB #2: BI-DIRECTIONAL PROBE -->
+<section id="probe-demo">
+  <div class="wrap">
+    <div class="sec-tag">04 // INTERACTIVE LAB 1</div>
+    <h2>双向实时探针：拖拽 3D 法线 ↔ 拖拽 G-Buffer RG 平面</h2>
+    <p class="lead">
+      在<strong>右侧 G-Buffer 平面</strong>任意拖动光标，观察 2D 的 <code>(R, G)</code> 坐标如何实时解码成左侧的 3D 单位法线；也可以直接拖动<strong>左侧 3D 球面</strong>旋转视角，或用下方滑条精确调整方位角与俯仰角。注意观察跨过中央菱形边（赤道 <code>z=0</code>）时，经纬网格是如何无缝折返进四个角落的！
+    </p>
+
+    <div class="demo-shell">
+      <div class="demo-toolbar">
+        <div class="demo-title">演示 2：3D 单位球与八面体 ↔ G-Buffer RG 纹理双向联动</div>
+        <div class="btn-group">
+          <button class="probe-preset" data-vec="0,0,1" type="button">+Z 北极</button>
+          <button class="probe-preset" data-vec="0,0,-1" type="button">-Z 南极(四角)</button>
+          <button class="probe-preset" data-vec="0.58,0.58,0.58" type="button">上半球 (+,+,+)</button>
+          <button class="probe-preset" data-vec="0.62,-0.55,-0.56" type="button">下半球 (+,-,-)</button>
+          <button class="probe-preset" data-vec="0.707,0.707,0" type="button">赤道 (z=0)</button>
+          <button id="toggleGridBtn" class="active" type="button">经纬网格：开</button>
+        </div>
+      </div>
+
+      <div class="canvas-stage">
+        <div class="canvas-split">
+          <div>
+            <div class="canvas-box-head">
+              <span>3D 视图（拖动旋转视角）</span>
+              <span id="probeHemiLabel">上半球 z ≥ 0</span>
+            </div>
+            <canvas id="probe3dCanvas" style="height: 360px; cursor: grab;"></canvas>
+          </div>
+          <div>
+            <div class="canvas-box-head">
+              <span>G-Buffer RG 平面（点击 / 拖动选点）</span>
+              <span id="probeCoordHint">RG ∈ [0, 1]²</span>
+            </div>
+            <canvas id="probe2dCanvas" style="height: 360px; cursor: crosshair;"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls-grid">
+        <div class="ctrl-item">
+          <label>方位角 Azimuth (绕 Z 轴) <span class="val" id="azVal">45°</span></label>
+          <input type="range" id="azSlider" min="-180" max="180" step="1" value="45">
+        </div>
+        <div class="ctrl-item">
+          <label>俯仰角 Elevation (-90°=-Z, +90°=+Z) <span class="val" id="elVal">-30°</span></label>
+          <input type="range" id="elSlider" min="-90" max="90" step="1" value="-30">
+        </div>
+        <div class="ctrl-item">
+          <label>G-Buffer 平面底图着色 <span class="val" id="bgModeVal">解码法线 RGB</span></label>
+          <div class="btn-group" style="margin-top:2px">
+            <button class="bg-mode active" data-mode="normal" type="button">解码法线 RGB</button>
+            <button class="bg-mode" data-mode="rg" type="button">原始 RG 通道</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="readout-strip">
+        <div class="ro-cell"><div class="ro-key">单位法线 n = (x, y, z)</div><div class="ro-val" id="probeN">-</div></div>
+        <div class="ro-cell"><div class="ro-key">Oct 坐标 [-1, 1]</div><div class="ro-val" id="probeOct">-</div></div>
+        <div class="ro-cell"><div class="ro-key">G-Buffer RG [0, 1]</div><div class="ro-val" id="probeRG">-</div></div>
+        <div class="ro-cell"><div class="ro-key">R8G8_UNORM 字节值</div><div class="ro-val" id="probeU8">-</div></div>
+        <div class="ro-cell"><div class="ro-key">反解校验 n' (误差)</div><div class="ro-val" id="probeDec">-</div></div>
+      </div>
+
+      <div class="legend-bar">
+        <span class="legend-item"><span class="swatch" style="background:var(--sem-vec)"></span>当前法线向量 & 中央菱形边界 (赤道 z=0)</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--sem-pos)"></span>八面体表面投影点 p</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--sem-fold)"></span>经纬等值线（可直观看到下半球沿菱形边镜像折返）</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--sem-err)"></span>G-Buffer 选中点 (R, G)</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. INTERACTIVE LAB #3: QUANTIZATION & SPECULAR BALL -->
+<section id="quant-demo">
+  <div class="wrap">
+    <div class="sec-tag">05 // INTERACTIVE LAB 2</div>
+    <h2>量化精度与高光带状伪影实验室</h2>
+    <p class="lead">
+      八面体编码在浮点下几乎无损，但写入 G-Buffer 时必须量化为 <code>R8G8</code>、<code>R10G10</code> 或 <code>R16G16</code> 整数。左侧对比<strong>八面体</strong>与<strong>球面坐标</strong>在全方向上的量化角度误差热力图；右侧在光滑金属球上实时渲染量化后的镜面高光，亲眼看看为什么 <code>R8G8</code> 会出条带，而 <code>R10G10</code> 或 <code>精确 2×2 量化</code> 能大幅改善它。
+    </p>
+
+    <div class="demo-shell">
+      <div class="demo-toolbar">
+        <div class="demo-title">演示 3：位深量化误差热力图 & 镜面高光球对比</div>
+        <div class="btn-group">
+          <button class="bits-btn active" data-bits="6" type="button">6-bit/ch (极端放大)</button>
+          <button class="bits-btn" data-bits="8" type="button">R8G8 (16-bit)</button>
+          <button class="bits-btn" data-bits="10" type="button">R10G10 (20-bit)</button>
+          <button class="bits-btn" data-bits="16" type="button">R16G16 (32-bit)</button>
+          <span style="color:var(--tertiary)">|</span>
+          <button id="preciseBtn" type="button">精确 2×2 量化：关</button>
+        </div>
+      </div>
+
+      <div class="canvas-stage">
+        <div class="canvas-split">
+          <div>
+            <div class="canvas-box-head">
+              <span>全方向量化角度误差热力图（左: 八面体 / 右: 球面坐标）</span>
+              <span id="errScaleLabel">色标 0° → 4.50°</span>
+            </div>
+            <canvas id="errorCanvas" style="height: 320px;"></canvas>
+          </div>
+          <div>
+            <div class="canvas-box-head">
+              <span>GGX/Blinn 镜面高光球（左半: 量化后 / 右半: 浮点真值）</span>
+              <span id="sphereLabel">R6G6 量化对比</span>
+            </div>
+            <canvas id="specularCanvas" style="height: 320px;"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls-grid">
+        <div class="ctrl-item">
+          <label>材质粗糙度 Roughness (越低越暴露法线量化条带) <span class="val" id="roughVal">0.12</span></label>
+          <input type="range" id="roughSlider" min="0.05" max="0.50" step="0.01" value="0.12">
+        </div>
+        <div class="ctrl-item">
+          <label>光源水平方向 Light Azimuth <span class="val" id="lightAzVal">-6°</span></label>
+          <input type="range" id="lightAzSlider" min="-80" max="80" step="1" value="-6">
+        </div>
+        <div class="ctrl-item">
+          <label>误差热力图模式 <span class="val" id="cmpModeVal">八面体 vs 球面</span></label>
+          <div class="btn-group" style="margin-top:2px">
+            <button class="cmp-btn active" data-cmp="split" type="button">八面体 vs 球面</button>
+            <button class="cmp-btn" data-cmp="oct" type="button">仅看八面体</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="readout-strip">
+        <div class="ro-cell"><div class="ro-key">八面体平均误差</div><div class="ro-val" id="statOctMean" style="color:var(--sem-pos)">-</div></div>
+        <div class="ro-cell"><div class="ro-key">八面体最大误差</div><div class="ro-val" id="statOctMax">-</div></div>
+        <div class="ro-cell"><div class="ro-key">球面坐标平均误差</div><div class="ro-val" id="statSphMean" style="color:var(--sem-fold)">-</div></div>
+        <div class="ro-cell"><div class="ro-key">球面坐标最大误差</div><div class="ro-val" id="statSphMax" style="color:var(--sem-err)">-</div></div>
+      </div>
+
+      <div class="legend-bar">
+        <span class="legend-item"><span class="swatch" style="background:#1e293b"></span>0°（极高精度）</span>
+        <span class="legend-item"><span class="swatch" style="background:#0f766e"></span>低误差</span>
+        <span class="legend-item"><span class="swatch" style="background:#d97706"></span>中误差</span>
+        <span class="legend-item"><span class="swatch" style="background:#e11d48"></span>高误差（注意球面坐标在赤道/两极的不均匀与尖峰）</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7. SHADER CODE -->
+<section id="code">
+  <div class="wrap">
+    <div class="sec-tag">06 // PRODUCTION SHADER CODE</div>
+    <h2>工业级 Shader 实现（UE / Unity HDRP 同款无分支优化）</h2>
+    <p class="lead">
+      注意两点核心工程细节：① 必须用 <code>SignNotZero</code>（不能用原生 <code>sign(0)==0</code>，否则下半球落在坐标轴上的法线会折叠到错误位置）；② 解码可以使用无分支技巧 <code>float t = saturate(-n.z)</code>，大幅减少分歧开销。
+    </p>
+
+    <div class="code-tabs">
+      <button class="code-tab active" data-lang="hlsl" type="button">HLSL (DX12 / UE / Unity)</button>
+      <button class="code-tab" data-lang="glsl" type="button">GLSL (Vulkan / OpenGL)</button>
+    </div>
+
+    <pre class="code-block" id="codeHlsl"><span class="cm">// 返回 +1.0（当 v &gt;= 0）或 -1.0（当 v &lt; 0），避免原生 sign(0) == 0 导致折叠断裂</span>
+<span class="kw">float2</span> <span class="fn">SignNotZero</span>(<span class="kw">float2</span> v)
+{
+    <span class="kw">return</span> <span class="kw">float2</span>((v.x <span class="op">&gt;=</span> <span class="nr">0.0</span>) <span class="op">?</span> <span class="nr">1.0</span> <span class="op">:</span> <span class="nr">-1.0</span>, (v.y <span class="op">&gt;=</span> <span class="nr">0.0</span>) <span class="op">?</span> <span class="nr">1.0</span> <span class="op">:</span> <span class="nr">-1.0</span>);
+}
+
+<span class="cm">// 编码：3D 单位法线 -&gt; G-Buffer RG [0, 1]</span>
+<span class="kw">float2</span> <span class="fn">EncodeOctNormal</span>(<span class="kw">float3</span> n)
+{
+    <span class="cm">// 1. L1 归一化投影到正八面体表面</span>
+    <span class="kw">float2</span> p = n.xy <span class="op">*</span> (<span class="nr">1.0</span> <span class="op">/</span> (<span class="fn">abs</span>(n.x) <span class="op">+</span> <span class="fn">abs</span>(n.y) <span class="op">+</span> <span class="fn">abs</span>(n.z)));
+    <span class="cm">// 2. 下半球沿菱形对角边向外折叠到四个角</span>
+    <span class="kw">float2</span> oct = (n.z <span class="op">&lt;=</span> <span class="nr">0.0</span>) <span class="op">?</span> ((<span class="nr">1.0</span> <span class="op">-</span> <span class="fn">abs</span>(p.yx)) <span class="op">*</span> <span class="fn">SignNotZero</span>(p)) <span class="op">:</span> p;
+    <span class="cm">// 3. [-1, 1] 映射到 [0, 1] 写入 UNORM G-Buffer 的 RG 通道</span>
+    <span class="kw">return</span> oct <span class="op">*</span> <span class="nr">0.5</span> <span class="op">+</span> <span class="nr">0.5</span>;
+}
+
+<span class="cm">// 解码（无分支优化版）：G-Buffer RG [0, 1] -&gt; 3D 单位法线</span>
+<span class="kw">float3</span> <span class="fn">DecodeOctNormal</span>(<span class="kw">float2</span> rg)
+{
+    <span class="kw">float2</span> f = rg <span class="op">*</span> <span class="nr">2.0</span> <span class="op">-</span> <span class="nr">1.0</span>;
+    <span class="cm">// 1. 先按上半球假设计算 z = 1 - |u| - |v|</span>
+    <span class="kw">float3</span> n = <span class="kw">float3</span>(f.x, f.y, <span class="nr">1.0</span> <span class="op">-</span> <span class="fn">abs</span>(f.x) <span class="op">-</span> <span class="fn">abs</span>(f.y));
+    <span class="cm">// 2. 若在四角（n.z &lt; 0），利用 t = -n.z = |u|+|v|-1 一步折回（无 if 分支！）</span>
+    <span class="kw">float</span> t = <span class="fn">saturate</span>(<span class="op">-</span>n.z);
+    n.xy <span class="op">+=</span> (n.xy <span class="op">&gt;=</span> <span class="nr">0.0</span>) <span class="op">?</span> <span class="op">-</span>t <span class="op">:</span> t;
+    <span class="cm">// 3. 重新归一化回 L2 单位球</span>
+    <span class="kw">return</span> <span class="fn">normalize</span>(n);
+}</pre>
+
+    <pre class="code-block" id="codeGlsl" style="display:none"><span class="cm">// 返回 +1.0（当 v &gt;= 0）或 -1.0（当 v &lt; 0）</span>
+<span class="kw">vec2</span> <span class="fn">signNotZero</span>(<span class="kw">vec2</span> v)
+{
+    <span class="kw">return</span> <span class="fn">vec2</span>((v.x <span class="op">&gt;=</span> <span class="nr">0.0</span>) <span class="op">?</span> <span class="nr">1.0</span> <span class="op">:</span> <span class="nr">-1.0</span>, (v.y <span class="op">&gt;=</span> <span class="nr">0.0</span>) <span class="op">?</span> <span class="nr">1.0</span> <span class="op">:</span> <span class="nr">-1.0</span>);
+}
+
+<span class="cm">// 编码：3D 单位法线 -&gt; G-Buffer RG [0, 1]</span>
+<span class="kw">vec2</span> <span class="fn">encodeOctNormal</span>(<span class="kw">vec3</span> n)
+{
+    <span class="kw">vec2</span> p = n.xy <span class="op">/</span> (<span class="fn">abs</span>(n.x) <span class="op">+</span> <span class="fn">abs</span>(n.y) <span class="op">+</span> <span class="fn">abs</span>(n.z));
+    <span class="kw">vec2</span> oct = (n.z <span class="op">&lt;=</span> <span class="nr">0.0</span>) <span class="op">?</span> ((<span class="nr">1.0</span> <span class="op">-</span> <span class="fn">abs</span>(p.yx)) <span class="op">*</span> <span class="fn">signNotZero</span>(p)) <span class="op">:</span> p;
+    <span class="kw">return</span> oct <span class="op">*</span> <span class="nr">0.5</span> <span class="op">+</span> <span class="nr">0.5</span>;
+}
+
+<span class="cm">// 解码（无分支优化版）：G-Buffer RG [0, 1] -&gt; 3D 单位法线</span>
+<span class="kw">vec3</span> <span class="fn">decodeOctNormal</span>(<span class="kw">vec2</span> rg)
+{
+    <span class="kw">vec2</span> f = rg <span class="op">*</span> <span class="nr">2.0</span> <span class="op">-</span> <span class="nr">1.0</span>;
+    <span class="kw">vec3</span> n = <span class="fn">vec3</span>(f.x, f.y, <span class="nr">1.0</span> <span class="op">-</span> <span class="fn">abs</span>(f.x) <span class="op">-</span> <span class="fn">abs</span>(f.y));
+    <span class="kw">float</span> t = <span class="fn">clamp</span>(<span class="op">-</span>n.z, <span class="nr">0.0</span>, <span class="nr">1.0</span>);
+    n.x <span class="op">+=</span> (n.x <span class="op">&gt;=</span> <span class="nr">0.0</span>) <span class="op">?</span> <span class="op">-</span>t <span class="op">:</span> t;
+    n.y <span class="op">+=</span> (n.y <span class="op">&gt;=</span> <span class="nr">0.0</span>) <span class="op">?</span> <span class="op">-</span>t <span class="op">:</span> t;
+    <span class="kw">return</span> <span class="fn">normalize</span>(n);
+}</pre>
+
+    <div class="callout">
+      <strong>为什么 <code>n.xy += (n.xy &gt;= 0 ? -t : t)</code> 等价于 <code>(1 - |yx|) * sign</code>？</strong><br>
+      不妨设 <code>u ≥ 0, v ≥ 0</code> 且 <code>u + v &gt; 1</code>，此时 <code>t = -n.z = u + v - 1</code>。那么 <code>u - t = u - (u + v - 1) = 1 - v = 1 - |v|</code>！同理 <code>v - t = 1 - |u|</code>。其他三个象限符号完全对称——一条减法同时完成坐标互换与折叠！
+    </div>
+  </div>
+</section>
+
+<!-- 8. TRADEOFFS -->
+<section id="tradeoffs">
+  <div class="wrap">
+    <div class="sec-tag">07 // TRADE-OFFS &amp; GOTCHAS</div>
+    <h2>G-Buffer 法线存储方案横向对比与工程坑点</h2>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>编码方案</th>
+            <th>占用通道</th>
+            <th>支持空间</th>
+            <th>ALU 指令</th>
+            <th>精度分布</th>
+            <th>典型用途</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>RGB16F</strong>（半精度浮点）</td>
+            <td>3 通道 (48-bit)</td>
+            <td>世界 / 视图</td>
+            <td class="tag-good">极低 (0)</td>
+            <td class="tag-good">极高</td>
+            <td>带宽宽裕的 PC 渲染管线</td>
+          </tr>
+          <tr>
+            <td><strong>R10G10B10A2</strong>（直接存 XYZ）</td>
+            <td>3 通道 (30-bit)</td>
+            <td>世界 / 视图</td>
+            <td class="tag-good">极低 (mad)</td>
+            <td class="tag-good">高 (~0.2°)</td>
+            <td>UE5 默认 GBufferA（若不压缩）</td>
+          </tr>
+          <tr>
+            <td><strong>XY + 重建 Z</strong></td>
+            <td>2 通道</td>
+            <td class="tag-warn">仅视图空间半球</td>
+            <td class="tag-good">低 (sqrt)</td>
+            <td class="tag-warn">掠射角精度骤降</td>
+            <td>老移动端延迟管线</td>
+          </tr>
+          <tr>
+            <td><strong>球面坐标 (θ, φ)</strong></td>
+            <td>2 通道</td>
+            <td>世界 / 视图</td>
+            <td class="tag-bad">高 (sin/cos/atan2)</td>
+            <td class="tag-bad">两极奇点、不均</td>
+            <td>较少用于现代 G-Buffer</td>
+          </tr>
+          <tr class="hl-row">
+            <td><strong>八面体 RG（Octahedral）</strong></td>
+            <td class="tag-good">2 通道 (RG)</td>
+            <td class="tag-good">完整世界空间 ±Z</td>
+            <td class="tag-good">很低 (~6-8 ALU)</td>
+            <td class="tag-good">全向高度均匀</td>
+            <td>Unity HDRP、UE5 Substrate、Doom</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grid-3" style="margin-top:16px">
+      <div class="card">
+        <div class="card-title"><span class="dot" style="background:var(--sem-err)"></span>坑 1：UNORM 无法精确表达 0</div>
+        <p style="color:var(--secondary);font-size:13.5px">
+          8-bit UNORM 的整数范围是 <code>0..255</code>，中点 <code>0.5</code> 对应 <code>127.5</code>，导致朝上的平地法线 <code>(0,0,1)</code> 量化后总是略微偏斜。改用 <code>R8G8_SNORM</code>（<code>-127..127</code> 精确包含 0）或 <code>R10G10</code>+精确量化即可显著缓解。
+        </p>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="dot" style="background:var(--sem-fold)"></span>坑 2：不要对八面体纹理直接双线性过滤</div>
+        <p style="color:var(--secondary);font-size:13.5px">
+          G-Buffer 光照阶段通常逐像素读取（点采样），没有问题。但若要对八面体纹理做 Mipmap 或双线性滤波，跨过纹理边界时必须按镜像翻转方式处理边界像素，否则会出现接缝。
+        </p>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="dot" style="background:var(--sem-pos)"></span>技巧：精确 2×2 邻域量化</div>
+        <p style="color:var(--secondary);font-size:13.5px">
+          由于 L1 投影是非线性的，直接 <code>round()</code> 得到的量化格点不一定是 3D 夹角最近的那个。编码时测试周围 4 个整数格点 <code>floor + {0,1}²</code>，选点积最大的那个，能在 <code>R8G8</code> 下将最大误差再砍掉约 25%~30%！
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 9. CHEATSHEET -->
+<section id="cheatsheet">
+  <div class="wrap">
+    <div class="sec-tag">08 // QUICK REFERENCE</div>
+    <h2>速查表：6 个主轴坐标 &amp; 常见位深误差</h2>
+    <div class="grid-2">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>3D 法线 n</th>
+              <th>Oct [-1, 1]</th>
+              <th>G-Buffer RG [0, 1]</th>
+              <th>所在区域</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>(0, 0, +1)</code></td><td><code>(0, 0)</code></td><td><code>(0.5, 0.5)</code></td><td>菱形中心</td></tr>
+            <tr><td><code>(+1, 0, 0)</code></td><td><code>(+1, 0)</code></td><td><code>(1.0, 0.5)</code></td><td>菱形右顶点</td></tr>
+            <tr><td><code>(-1, 0, 0)</code></td><td><code>(-1, 0)</code></td><td><code>(0.0, 0.5)</code></td><td>菱形左顶点</td></tr>
+            <tr><td><code>(0, +1, 0)</code></td><td><code>(0, +1)</code></td><td><code>(0.5, 1.0)</code></td><td>菱形上顶点</td></tr>
+            <tr><td><code>(0, -1, 0)</code></td><td><code>(0, -1)</code></td><td><code>(0.5, 0.0)</code></td><td>菱形下顶点</td></tr>
+            <tr><td><code>(0, 0, -1)</code></td><td><code>(±1, ±1)</code></td><td><code>(0/1, 0/1)</code></td><td>正方形四角</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>G-Buffer 格式</th>
+              <th>总位数</th>
+              <th>最大角度误差</th>
+              <th>适用场景</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>R8G8_UNORM</code> (普通)</td><td>16-bit</td><td>~1.4°</td><td>粗糙漫反射 / 移动端省带宽</td></tr>
+            <tr><td><code>R8G8_SNORM</code> + 精确量化</td><td>16-bit</td><td>~0.95°</td><td>紧凑 32-bit GBuffer (RG+B+A)</td></tr>
+            <tr><td><code>R10G10</code> (如打包进 32-bit)</td><td>20-bit</td><td>~0.35°</td><td>主机/PC 主流高质量 PBR</td></tr>
+            <tr><td><code>R12G12</code> (打包进 32-bit)</td><td>24-bit</td><td>~0.09°</td><td>高光滑度金属/汽车漆面</td></tr>
+            <tr><td><code>R16G16_UNORM / SNORM</code></td><td>32-bit</td><td>~0.005°</td><td>几乎肉眼无损（离线/影视级）</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap footer-inner">
+    <div>Octahedral Normal Encoding · MrOptimist 科普教学交互图解（零外部依赖）</div>
+    <div>参考文献：Cigolle et al., <em>A Survey of Efficient Representations for Independent Unit Vectors</em> (JCGT 2014) · Meyer et al. (EGSR 2010)</div>
+  </div>
+</footer>
+
+<script>
+/* ============================================================================
+ * 1. SHARED MATH & THEME PALETTE CORE
+ * ==========================================================================*/
+const OctMath = (() => {
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+  function getPalette() {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    return {
+      dark,
+      bg:         dark ? '#161719' : '#fafafa',
+      bgRGB:      dark ? [22, 23, 25] : [250, 250, 250],
+      primary:    dark ? '#dadadb' : '#1e1e1e',
+      secondary:  dark ? '#9b9c9d' : '#6c6c6c',
+      divider:    dark ? '#2d2e33' : '#e5e5e5',
+      sphereRing: dark ? 'rgba(218,218,219,0.14)' : 'rgba(30,30,30,0.14)',
+      eqRing:     dark ? 'rgba(96,165,250,0.35)'  : 'rgba(37,99,235,0.28)',
+      vec:        dark ? '#60a5fa' : '#2563eb',
+      pos:        dark ? '#34d399' : '#0f766e',
+      fold:       dark ? '#f59e0b' : '#b45309',
+      err:        dark ? '#fb7185' : '#be123c',
+      foldFill:   dark ? 'rgba(245,158,11,0.10)'  : 'rgba(180,83,9,0.08)',
+      upperFill:  dark ? 'rgba(96,165,250,0.12)'  : 'rgba(37,99,235,0.08)',
+      labelBg:    dark ? 'rgba(29,30,32,0.92)'    : 'rgba(255,255,255,0.94)',
+      crosshair:  dark ? 'rgba(255,255,255,0.55)' : 'rgba(30,30,30,0.45)',
+      splitLine:  dark ? '#dadadb' : '#1e1e1e'
+    };
+  }
+
+  function normalize3(x, y, z) {
+    const len = Math.hypot(x, y, z);
+    if (len < 1e-8) return [0, 0, 1];
+    return [x / len, y / len, z / len];
+  }
+
+  function signNotZero(v) { return v >= 0 ? 1 : -1; }
+
+  function projectL1(n) {
+    const s = Math.abs(n[0]) + Math.abs(n[1]) + Math.abs(n[2]);
+    if (s < 1e-8) return [0, 0, 1];
+    return [n[0] / s, n[1] / s, n[2] / s];
+  }
+
+  function encodeOct(n) {
+    const p = projectL1(n);
+    let u = p[0], v = p[1];
+    if (p[2] < 0) {
+      const nu = (1 - Math.abs(v)) * signNotZero(u);
+      const nv = (1 - Math.abs(u)) * signNotZero(v);
+      u = nu; v = nv;
+    }
+    return [u, v];
+  }
+
+  function decodeOct(u, v) {
+    let x = u, y = v;
+    const z = 1 - Math.abs(x) - Math.abs(y);
+    const t = clamp(-z, 0, 1);
+    x += (x >= 0 ? -t : t);
+    y += (y >= 0 ? -t : t);
+    return normalize3(x, y, z);
+  }
+
+  function encodeSphere(n) {
+    const theta = Math.atan2(n[1], n[0]);
+    const phi = Math.acos(clamp(n[2], -1, 1));
+    return [theta / Math.PI, (phi / Math.PI) * 2 - 1];
+  }
+
+  function decodeSphere(u, v) {
+    const theta = u * Math.PI;
+    const phi = (v * 0.5 + 0.5) * Math.PI;
+    const sp = Math.sin(phi);
+    return normalize3(sp * Math.cos(theta), sp * Math.sin(theta), Math.cos(phi));
+  }
+
+  function quantizeOct(n, bits, precise) {
+    const maxQ = (1 << bits) - 1;
+    const oct = encodeOct(n);
+    const rgX = (oct[0] * 0.5 + 0.5) * maxQ;
+    const rgY = (oct[1] * 0.5 + 0.5) * maxQ;
+
+    if (!precise) {
+      const qx = clamp(Math.round(rgX), 0, maxQ);
+      const qy = clamp(Math.round(rgY), 0, maxQ);
+      return decodeOct((qx / maxQ) * 2 - 1, (qy / maxQ) * 2 - 1);
+    }
+
+    const bx = clamp(Math.floor(rgX), 0, maxQ - 1);
+    const by = clamp(Math.floor(rgY), 0, maxQ - 1);
+    let bestDot = -2;
+    let bestN = [0, 0, 1];
+    for (let dy = 0; dy <= 1; dy++) {
+      for (let dx = 0; dx <= 1; dx++) {
+        const qx = bx + dx;
+        const qy = by + dy;
+        const cand = decodeOct((qx / maxQ) * 2 - 1, (qy / maxQ) * 2 - 1);
+        const d = cand[0] * n[0] + cand[1] * n[1] + cand[2] * n[2];
+        if (d > bestDot) { bestDot = d; bestN = cand; }
+      }
+    }
+    return bestN;
+  }
+
+  function quantizeSphere(n, bits) {
+    const maxQ = (1 << bits) - 1;
+    const sp = encodeSphere(n);
+    const qx = clamp(Math.round((sp[0] * 0.5 + 0.5) * maxQ), 0, maxQ);
+    const qy = clamp(Math.round((sp[1] * 0.5 + 0.5) * maxQ), 0, maxQ);
+    return decodeSphere((qx / maxQ) * 2 - 1, (qy / maxQ) * 2 - 1);
+  }
+
+  function angleErrorDeg(a, b) {
+    const d = clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1);
+    return Math.acos(d) * (180 / Math.PI);
+  }
+
+  function azElToVec(azDeg, elDeg) {
+    const az = azDeg * Math.PI / 180;
+    const el = elDeg * Math.PI / 180;
+    const ce = Math.cos(el);
+    return normalize3(ce * Math.cos(az), ce * Math.sin(az), Math.sin(el));
+  }
+
+  function vecToAzEl(n) {
+    const az = Math.atan2(n[1], n[0]) * 180 / Math.PI;
+    const el = Math.asin(clamp(n[2], -1, 1)) * 180 / Math.PI;
+    return [az, el];
+  }
+
+  function project3D(p, yaw, pitch, cx, cy, scale) {
+    const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const x1 = p[0] * cyaw - p[1] * syaw;
+    const y1 = p[0] * syaw + p[1] * cyaw;
+    const z1 = p[2];
+    const y2 = y1 * cp - z1 * sp;
+    const z2 = y1 * sp + z1 * cp;
+    return { sx: cx + x1 * scale, sy: cy - z2 * scale, depth: y2 };
+  }
+
+  function setupCanvas(canvas) {
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(100, Math.round(rect.width));
+    const h = Math.max(100, Math.round(rect.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w, h, dpr };
+  }
+
+  function drawAdaptiveLabel(ctx, w, h, x, y, text, color) {
+    const pal = getPalette();
+    ctx.save();
+    ctx.font = '600 11.5px "JetBrains Mono", Consolas, monospace';
+    const padX = 7;
+    const tw = ctx.measureText(text).width;
+    const bw = tw + padX * 2;
+    const bh = 21;
+    let bx = x + 12;
+    let by = y - bh - 8;
+    if (bx + bw > w - 8) bx = x - bw - 12;
+    if (by < 8) by = y + 12;
+    bx = clamp(bx, 8, w - bw - 8);
+    by = clamp(by, 8, h - bh - 8);
+
+    ctx.fillStyle = pal.labelBg;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = color;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, bx + padX, by + bh / 2);
+    ctx.restore();
+  }
+
+  function draw3DSceneBase(ctx, cx, cy, scale, yaw, pitch) {
+    const pal = getPalette();
+    ctx.save();
+    ctx.strokeStyle = pal.sphereRing;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (let i = 0; i <= 64; i++) {
+      const a = (i / 64) * Math.PI * 2;
+      const pt = project3D([Math.cos(a), Math.sin(a), 0], yaw, pitch, cx, cy, scale);
+      if (i === 0) ctx.moveTo(pt.sx, pt.sy); else ctx.lineTo(pt.sx, pt.sy);
+    }
+    ctx.strokeStyle = pal.eqRing;
+    ctx.stroke();
+
+    const V = [
+      [1, 0, 0], [-1, 0, 0],
+      [0, 1, 0], [0, -1, 0],
+      [0, 0, 1], [0, 0, -1]
+    ];
+    const P = V.map(v => project3D(v, yaw, pitch, cx, cy, scale));
+
+    const upperEdges = [[4,0],[4,1],[4,2],[4,3]];
+    const eqEdges    = [[0,2],[2,1],[1,3],[3,0]];
+    const lowerEdges = [[5,0],[5,1],[5,2],[5,3]];
+
+    function strokeEdges(edges, color, dash) {
+      ctx.strokeStyle = color;
+      ctx.setLineDash(dash || []);
+      ctx.lineWidth = 1.35;
+      for (const [a, b] of edges) {
+        ctx.beginPath();
+        ctx.moveTo(P[a].sx, P[a].sy);
+        ctx.lineTo(P[b].sx, P[b].sy);
+        ctx.stroke();
+      }
+    }
+    strokeEdges(lowerEdges, pal.fold, [4, 3]);
+    strokeEdges(eqEdges,    pal.vec,  []);
+    strokeEdges(upperEdges, pal.vec,  []);
+    ctx.setLineDash([]);
+
+    const axisLabels = [
+      { p: [1.16, 0, 0], t: '+X', c: pal.err },
+      { p: [0, 1.16, 0], t: '+Y', c: pal.pos },
+      { p: [0, 0, 1.16], t: '+Z', c: pal.vec },
+      { p: [0, 0, -1.16], t: '-Z', c: pal.fold }
+    ];
+    ctx.font = '600 11px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const ax of axisLabels) {
+      const pt = project3D(ax.p, yaw, pitch, cx, cy, scale);
+      ctx.fillStyle = ax.c;
+      ctx.fillText(ax.t, pt.sx, pt.sy);
+    }
+    ctx.restore();
+  }
+
+  return {
+    clamp, getPalette, normalize3, signNotZero, projectL1, encodeOct, decodeOct,
+    encodeSphere, decodeSphere, quantizeOct, quantizeSphere,
+    angleErrorDeg, azElToVec, vecToAzEl, project3D, setupCanvas,
+    drawAdaptiveLabel, draw3DSceneBase
+  };
+})();
+
+/* 手动主题切换按钮（独立打开时方便测试） */
+document.getElementById('themeToggleBtn').addEventListener('click', () => {
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  window.__setDemoTheme(isDark ? 'light' : 'dark');
+});
+
+/* ============================================================================
+ * 2. DEMO 1: STEP-BY-STEP ENCODING WALKTHROUGH
+ * ==========================================================================*/
+(() => {
+  const canvas = document.getElementById('stepCanvas');
+  const playBtn = document.getElementById('stepPlayBtn');
+  const prevBtn = document.getElementById('stepPrevBtn');
+  const nextBtn = document.getElementById('stepNextBtn');
+  const stepBadge = document.getElementById('stepBadge');
+  const stepText = document.getElementById('stepText');
+
+  const PRESETS = {
+    lower:   OctMath.normalize3(0.62, -0.52, -0.58),
+    upper:   OctMath.normalize3(0.55,  0.48,  0.68),
+    equator: OctMath.normalize3(0.75,  0.66,  0.00)
+  };
+
+  let currentPreset = 'lower';
+  let stepIdx = 0;
+  let timerId = null;
+
+  const STEPS = [
+    {
+      badge: 'STEP 1 / 5',
+      desc: (n) => `输入 3D 单位法线 n = (${n[0].toFixed(2)}, ${n[1].toFixed(2)}, ${n[2].toFixed(2)})，位于单位球面上（L2 范数 = 1）。`
+    },
+    {
+      badge: 'STEP 2 / 5',
+      desc: (n, p) => `沿原点射线做 L1 归一化：p = n / (|x|+|y|+|z|) = (${p[0].toFixed(2)}, ${p[1].toFixed(2)}, ${p[2].toFixed(2)})，精确落在正八面体表面。`
+    },
+    {
+      badge: 'STEP 3 / 5',
+      desc: (n, p) => `垂直拍扁到 XY 平面，得到中央菱形内的点 (${p[0].toFixed(2)}, ${p[1].toFixed(2)})。` +
+        (n[2] < 0 ? '注意：因为 z < 0，直接留在菱形里会与上半球重叠！' : '因为 z ≥ 0（上半球），这个点已经处于最终位置。')
+    },
+    {
+      badge: 'STEP 4 / 5',
+      desc: (n, p, oct) => n[2] < 0
+        ? `执行下半球对角折叠：沿菱形斜边向外镜像翻转，落到角落 oct = (${oct[0].toFixed(2)}, ${oct[1].toFixed(2)})，彻底消除重叠！`
+        : `当前法线满足 z ≥ 0，无需折叠，保持 oct = (${oct[0].toFixed(2)}, ${oct[1].toFixed(2)})。`
+    },
+    {
+      badge: 'STEP 5 / 5',
+      desc: (n, p, oct, rg) => `线性映射到 [0, 1]²：rg = oct * 0.5 + 0.5 = (${rg[0].toFixed(3)}, ${rg[1].toFixed(3)})，直接写入 G-Buffer 的 R、G 通道！`
+    }
+  ];
+
+  function updateUI() {
+    const n = PRESETS[currentPreset];
+    const p = OctMath.projectL1(n);
+    const oct = OctMath.encodeOct(n);
+    const rg = [oct[0] * 0.5 + 0.5, oct[1] * 0.5 + 0.5];
+    const s = STEPS[Math.min(Math.max(stepIdx, 0), STEPS.length - 1)];
+
+    stepBadge.textContent = s.badge;
+    stepText.textContent = s.desc(n, p, oct, rg);
+    document.getElementById('roStepN').textContent = `(${n[0].toFixed(2)}, ${n[1].toFixed(2)}, ${n[2].toFixed(2)})`;
+    document.getElementById('roStepP').textContent = `(${p[0].toFixed(2)}, ${p[1].toFixed(2)}, ${p[2].toFixed(2)})`;
+    document.getElementById('roStepOct').textContent = `(${oct[0].toFixed(2)}, ${oct[1].toFixed(2)})`;
+    const r255 = Math.round(rg[0] * 255), g255 = Math.round(rg[1] * 255);
+    document.getElementById('roStepRG').innerHTML =
+      `<span class="rg-chip" style="background:rgb(${r255},${g255},0)"></span>(${rg[0].toFixed(3)}, ${rg[1].toFixed(3)})`;
+  }
+
+  function draw() {
+    const pal = OctMath.getPalette();
+    const { ctx, w, h } = OctMath.setupCanvas(canvas);
+    ctx.clearRect(0, 0, w, h);
+
+    const n = PRESETS[currentPreset];
+    const p = OctMath.projectL1(n);
+    const oct = OctMath.encodeOct(n);
+    const rg = [oct[0] * 0.5 + 0.5, oct[1] * 0.5 + 0.5];
+
+    const splitX = w * 0.48;
+    const cx3 = splitX * 0.5;
+    const cy3 = h * 0.53;
+    const scale3 = Math.min(splitX * 0.34, h * 0.36);
+    const yaw = 0.62, pitch = 0.42;
+
+    ctx.strokeStyle = pal.divider;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(splitX, 16);
+    ctx.lineTo(splitX, h - 16);
+    ctx.stroke();
+
+    ctx.font = '600 12px "JetBrains Mono", Consolas, monospace';
+    ctx.fillStyle = pal.secondary;
+    ctx.textAlign = 'left';
+    ctx.fillText('3D 单位球 & 正八面体', 16, 22);
+    ctx.fillText('2D 八面体平面 [-1, 1]² → G-Buffer RG', splitX + 18, 22);
+
+    OctMath.draw3DSceneBase(ctx, cx3, cy3, scale3, yaw, pitch);
+
+    const o3 = OctMath.project3D([0, 0, 0], yaw, pitch, cx3, cy3, scale3);
+    const n3 = OctMath.project3D(n, yaw, pitch, cx3, cy3, scale3);
+    const p3 = OctMath.project3D(p, yaw, pitch, cx3, cy3, scale3);
+
+    ctx.strokeStyle = pal.vec;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(o3.sx, o3.sy);
+    ctx.lineTo(n3.sx, n3.sy);
+    ctx.stroke();
+    ctx.fillStyle = pal.vec;
+    ctx.beginPath();
+    ctx.arc(n3.sx, n3.sy, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (stepIdx >= 1) {
+      ctx.fillStyle = pal.pos;
+      ctx.beginPath();
+      ctx.arc(p3.sx, p3.sy, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = pal.bg;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    if (stepIdx >= 2) {
+      const pxy3 = OctMath.project3D([p[0], p[1], 0], yaw, pitch, cx3, cy3, scale3);
+      ctx.strokeStyle = pal.pos;
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(p3.sx, p3.sy);
+      ctx.lineTo(pxy3.sx, pxy3.sy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    const sqSize = Math.min((w - splitX) - 70, h - 78);
+    const sqX = splitX + ((w - splitX) - sqSize) * 0.5;
+    const sqY = (h - sqSize) * 0.5 + 10;
+
+    function uvTo2D(u, v) {
+      return [sqX + (u * 0.5 + 0.5) * sqSize, sqY + (1 - (v * 0.5 + 0.5)) * sqSize];
+    }
+
+    ctx.fillStyle = pal.foldFill;
+    ctx.fillRect(sqX, sqY, sqSize, sqSize);
+    ctx.strokeStyle = pal.secondary;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(sqX, sqY, sqSize, sqSize);
+
+    const dTop = uvTo2D(0, 1), dRight = uvTo2D(1, 0), dBot = uvTo2D(0, -1), dLeft = uvTo2D(-1, 0);
+    ctx.fillStyle = pal.upperFill;
+    ctx.beginPath();
+    ctx.moveTo(dTop[0], dTop[1]);
+    ctx.lineTo(dRight[0], dRight[1]);
+    ctx.lineTo(dBot[0], dBot[1]);
+    ctx.lineTo(dLeft[0], dLeft[1]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = pal.vec;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.strokeStyle = pal.sphereRing;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(dLeft[0], dLeft[1]); ctx.lineTo(dRight[0], dRight[1]);
+    ctx.moveTo(dTop[0], dTop[1]);   ctx.lineTo(dBot[0], dBot[1]);
+    ctx.stroke();
+
+    ctx.fillStyle = pal.err;
+    for (const [cu, cv] of [[1,1],[-1,1],[-1,-1],[1,-1]]) {
+      const [cx2, cy2] = uvTo2D(cu, cv);
+      ctx.beginPath(); ctx.arc(cx2, cy2, 3, 0, Math.PI * 2); ctx.fill();
+    }
+
+    const ptFlat = uvTo2D(p[0], p[1]);
+    const ptFold = uvTo2D(oct[0], oct[1]);
+
+    if (stepIdx >= 2) {
+      ctx.fillStyle = pal.pos;
+      ctx.beginPath();
+      ctx.arc(ptFlat[0], ptFlat[1], 5.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (stepIdx >= 3) {
+      if (n[2] < 0) {
+        const sx = OctMath.signNotZero(p[0]);
+        const sy = OctMath.signNotZero(p[1]);
+        const eA = uvTo2D(sx, 0), eB = uvTo2D(0, sy);
+        ctx.strokeStyle = pal.fold;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(eA[0], eA[1]);
+        ctx.lineTo(eB[0], eB[1]);
+        ctx.stroke();
+
+        ctx.strokeStyle = pal.fold;
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(ptFlat[0], ptFlat[1]);
+        ctx.lineTo(ptFold[0], ptFold[1]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.fillStyle = pal.err;
+      ctx.beginPath();
+      ctx.arc(ptFold[0], ptFold[1], 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = pal.bg;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    if (stepIdx === 4) {
+      const r255 = Math.round(rg[0] * 255);
+      const g255 = Math.round(rg[1] * 255);
+      ctx.fillStyle = `rgb(${r255},${g255},0)`;
+      ctx.strokeStyle = pal.primary;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ptFold[0], ptFold[1], 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    if (stepIdx === 0) {
+      OctMath.drawAdaptiveLabel(ctx, w, h, n3.sx, n3.sy, `n (${n[0].toFixed(2)}, ${n[1].toFixed(2)}, ${n[2].toFixed(2)})`, pal.vec);
+    } else if (stepIdx === 1) {
+      OctMath.drawAdaptiveLabel(ctx, w, h, p3.sx, p3.sy, `L1 投影 p`, pal.pos);
+    } else if (stepIdx === 2) {
+      OctMath.drawAdaptiveLabel(ctx, w, h, ptFlat[0], ptFlat[1], `平面 (${p[0].toFixed(2)}, ${p[1].toFixed(2)})`, pal.pos);
+    } else if (stepIdx === 3) {
+      OctMath.drawAdaptiveLabel(ctx, w, h, ptFold[0], ptFold[1], n[2] < 0 ? `折叠 → (${oct[0].toFixed(2)}, ${oct[1].toFixed(2)})` : `保留 (${oct[0].toFixed(2)}, ${oct[1].toFixed(2)})`, pal.err);
+    } else {
+      OctMath.drawAdaptiveLabel(ctx, w, h, ptFold[0], ptFold[1], `RG (${rg[0].toFixed(2)}, ${rg[1].toFixed(2)})`, pal.fold);
+    }
+
+    updateUI();
+  }
+
+  function stopPlay() {
+    if (timerId !== null) {
+      clearInterval(timerId);
+      timerId = null;
+      playBtn.textContent = '▶ 自动播放';
+      playBtn.classList.remove('playing');
+    }
+  }
+
+  playBtn.addEventListener('click', () => {
+    if (timerId !== null) {
+      stopPlay();
+    } else {
+      playBtn.textContent = '⏸ 暂停播放';
+      playBtn.classList.add('playing');
+      timerId = setInterval(() => {
+        stepIdx = (stepIdx + 1) % STEPS.length;
+        draw();
+      }, 1300);
+    }
+  });
+
+  prevBtn.addEventListener('click', () => { stopPlay(); stepIdx = (stepIdx - 1 + STEPS.length) % STEPS.length; draw(); });
+  nextBtn.addEventListener('click', () => { stopPlay(); stepIdx = (stepIdx + 1) % STEPS.length; draw(); });
+
+  document.querySelectorAll('.preset-step').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.preset-step').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentPreset = btn.dataset.preset;
+      stepIdx = 0;
+      draw();
+    });
+  });
+
+  window.addEventListener('resize', draw);
+  window.addEventListener('blog-theme-change', draw);
+  draw();
+})();
+
+/* ============================================================================
+ * 3. DEMO 2: BI-DIRECTIONAL 3D <-> G-BUFFER RG PROBE
+ * ==========================================================================*/
+(() => {
+  const c3d = document.getElementById('probe3dCanvas');
+  const c2d = document.getElementById('probe2dCanvas');
+  const azSlider = document.getElementById('azSlider');
+  const elSlider = document.getElementById('elSlider');
+  const azVal = document.getElementById('azVal');
+  const elVal = document.getElementById('elVal');
+  const toggleGridBtn = document.getElementById('toggleGridBtn');
+
+  let curN = OctMath.azElToVec(45, -30);
+  let camYaw = 0.65, camPitch = 0.42;
+  let showGrid = true;
+  let bgMode = 'normal';
+
+  const bgCache = { mode: null, canvas: document.createElement('canvas') };
+  function ensureBgCache(size) {
+    const s = Math.max(128, Math.min(256, Math.round(size)));
+    if (bgCache.mode === bgMode && bgCache.canvas.width === s) return bgCache.canvas;
+    bgCache.mode = bgMode;
+    bgCache.canvas.width = s;
+    bgCache.canvas.height = s;
+    const g = bgCache.canvas.getContext('2d');
+    const img = g.createImageData(s, s);
+    const d = img.data;
+    for (let py = 0; py < s; py++) {
+      const v = 1 - (py / (s - 1)) * 2;
+      for (let px = 0; px < s; px++) {
+        const u = (px / (s - 1)) * 2 - 1;
+        const idx = (py * s + px) * 4;
+        if (bgMode === 'normal') {
+          const n = OctMath.decodeOct(u, v);
+          d[idx]     = Math.round((n[0] * 0.5 + 0.5) * 220);
+          d[idx + 1] = Math.round((n[1] * 0.5 + 0.5) * 220);
+          d[idx + 2] = Math.round((n[2] * 0.5 + 0.5) * 220);
+        } else {
+          d[idx]     = Math.round((u * 0.5 + 0.5) * 235);
+          d[idx + 1] = Math.round((v * 0.5 + 0.5) * 235);
+          d[idx + 2] = 20;
+        }
+        d[idx + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    return bgCache.canvas;
+  }
+
+  function getSquareRect(w, h) {
+    const pad = 26;
+    const size = Math.min(w - pad * 2, h - pad * 2);
+    return { x: (w - size) * 0.5, y: (h - size) * 0.5, size };
+  }
+
+  function updateReadout() {
+    const pal = OctMath.getPalette();
+    const [az, el] = OctMath.vecToAzEl(curN);
+    azSlider.value = Math.round(az);
+    elSlider.value = Math.round(el);
+    azVal.textContent = `${Math.round(az)}°`;
+    elVal.textContent = `${Math.round(el)}°`;
+
+    const oct = OctMath.encodeOct(curN);
+    const rg = [oct[0] * 0.5 + 0.5, oct[1] * 0.5 + 0.5];
+    const u8 = [Math.round(rg[0] * 255), Math.round(rg[1] * 255)];
+    const dec = OctMath.decodeOct(oct[0], oct[1]);
+    const err = OctMath.angleErrorDeg(curN, dec);
+
+    document.getElementById('probeHemiLabel').textContent = curN[2] >= 0 ? '上半球 z ≥ 0（中央菱形）' : '下半球 z < 0（四角折叠区）';
+    document.getElementById('probeHemiLabel').style.color = curN[2] >= 0 ? pal.vec : pal.fold;
+    document.getElementById('probeN').textContent = `(${curN[0].toFixed(3)}, ${curN[1].toFixed(3)}, ${curN[2].toFixed(3)})`;
+    document.getElementById('probeOct').textContent = `(${oct[0].toFixed(3)}, ${oct[1].toFixed(3)})`;
+    document.getElementById('probeRG').innerHTML =
+      `<span class="rg-chip" style="background:rgb(${u8[0]},${u8[1]},0)"></span>(${rg[0].toFixed(3)}, ${rg[1].toFixed(3)})`;
+    document.getElementById('probeU8').textContent = `R=${u8[0]}, G=${u8[1]}`;
+    document.getElementById('probeDec').textContent = `误差 ${err.toFixed(4)}°`;
+  }
+
+  function draw3D() {
+    const pal = OctMath.getPalette();
+    const { ctx, w, h } = OctMath.setupCanvas(c3d);
+    ctx.clearRect(0, 0, w, h);
+
+    const cx = w * 0.5, cy = h * 0.52;
+    const scale = Math.min(w, h) * 0.36;
+    OctMath.draw3DSceneBase(ctx, cx, cy, scale, camYaw, camPitch);
+
+    const o = OctMath.project3D([0, 0, 0], camYaw, camPitch, cx, cy, scale);
+    const p = OctMath.projectL1(curN);
+    const ptN = OctMath.project3D(curN, camYaw, camPitch, cx, cy, scale);
+    const ptP = OctMath.project3D(p, camYaw, camPitch, cx, cy, scale);
+
+    ctx.strokeStyle = pal.vec;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(o.sx, o.sy);
+    ctx.lineTo(ptN.sx, ptN.sy);
+    ctx.stroke();
+
+    ctx.fillStyle = pal.vec;
+    ctx.beginPath();
+    ctx.arc(ptN.sx, ptN.sy, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = pal.pos;
+    ctx.beginPath();
+    ctx.arc(ptP.sx, ptP.sy, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = pal.bg;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    OctMath.drawAdaptiveLabel(ctx, w, h, ptN.sx, ptN.sy, `n (${curN[0].toFixed(2)}, ${curN[1].toFixed(2)}, ${curN[2].toFixed(2)})`, pal.vec);
+  }
+
+  function draw2D() {
+    const pal = OctMath.getPalette();
+    const { ctx, w, h } = OctMath.setupCanvas(c2d);
+    ctx.clearRect(0, 0, w, h);
+
+    const sq = getSquareRect(w, h);
+    const bg = ensureBgCache(sq.size);
+    ctx.drawImage(bg, sq.x, sq.y, sq.size, sq.size);
+
+    function uvToPx(u, v) {
+      return [sq.x + (u * 0.5 + 0.5) * sq.size, sqY = sq.y + (1 - (v * 0.5 + 0.5)) * sq.size];
+    }
+
+    if (showGrid) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+      ctx.lineWidth = 1;
+      for (const el of [-60, -30, 30, 60]) {
+        ctx.beginPath();
+        let prev = null;
+        for (let i = 0; i <= 120; i++) {
+          const az = -180 + (i / 120) * 360;
+          const v3 = OctMath.azElToVec(az, el);
+          const [ou, ov] = OctMath.encodeOct(v3);
+          const [px, py] = uvToPx(ou, ov);
+          if (prev && Math.hypot(px - prev[0], py - prev[1]) < sq.size * 0.25) ctx.lineTo(px, py);
+          else ctx.moveTo(px, py);
+          prev = [px, py];
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = pal.secondary;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(sq.x, sq.y, sq.size, sq.size);
+
+    const dT = uvToPx(0, 1), dR = uvToPx(1, 0), dB = uvToPx(0, -1), dL = uvToPx(-1, 0);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(dT[0], dT[1]); ctx.lineTo(dR[0], dR[1]);
+    ctx.lineTo(dB[0], dB[1]); ctx.lineTo(dL[0], dL[1]);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.save();
+    ctx.font = '600 10.5px "JetBrains Mono", Consolas, monospace';
+    ctx.fillStyle = pal.secondary;
+    ctx.textAlign = 'center';
+    ctx.fillText('R: 0 → 1', sq.x + sq.size * 0.5, sq.y + sq.size + 16);
+    ctx.translate(sq.x - 13, sq.y + sq.size * 0.5);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText('G: 0 → 1', 0, 0);
+    ctx.restore();
+
+    const oct = OctMath.encodeOct(curN);
+    const [px, py] = uvToPx(oct[0], oct[1]);
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(sq.x, py); ctx.lineTo(sq.x + sq.size, py);
+    ctx.moveTo(px, sq.y); ctx.lineTo(px, sq.y + sq.size);
+    ctx.stroke();
+
+    ctx.fillStyle = pal.err;
+    ctx.beginPath();
+    ctx.arc(px, py, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const rgX = (oct[0] * 0.5 + 0.5).toFixed(2);
+    const rgY = (oct[1] * 0.5 + 0.5).toFixed(2);
+    OctMath.drawAdaptiveLabel(ctx, w, h, px, py, `RG (${rgX}, ${rgY})`, pal.err);
+  }
+
+  function renderAll() {
+    draw3D();
+    draw2D();
+    updateReadout();
+  }
+
+  let dragging2d = false;
+  function pick2D(evt) {
+    const rect = c2d.getBoundingClientRect();
+    const mx = evt.clientX - rect.left;
+    const my = evt.clientY - rect.top;
+    const sq = getSquareRect(rect.width, rect.height);
+    const u = OctMath.clamp(((mx - sq.x) / sq.size) * 2 - 1, -1, 1);
+    const v = OctMath.clamp((1 - (my - sq.y) / sq.size) * 2 - 1, -1, 1);
+    curN = OctMath.decodeOct(u, v);
+    renderAll();
+  }
+  c2d.addEventListener('pointerdown', (e) => { dragging2d = true; c2d.setPointerCapture(e.pointerId); pick2D(e); });
+  c2d.addEventListener('pointermove', (e) => { if (dragging2d) pick2D(e); });
+  c2d.addEventListener('pointerup', () => { dragging2d = false; });
+
+  let dragging3d = false, lastX = 0, lastY = 0;
+  c3d.addEventListener('pointerdown', (e) => {
+    dragging3d = true; lastX = e.clientX; lastY = e.clientY;
+    c3d.style.cursor = 'grabbing';
+    c3d.setPointerCapture(e.pointerId);
+  });
+  c3d.addEventListener('pointermove', (e) => {
+    if (!dragging3d) return;
+    camYaw += (e.clientX - lastX) * 0.01;
+    camPitch = OctMath.clamp(camPitch + (e.clientY - lastY) * 0.01, -1.35, 1.35);
+    lastX = e.clientX; lastY = e.clientY;
+    draw3D();
+  });
+  c3d.addEventListener('pointerup', () => { dragging3d = false; c3d.style.cursor = 'grab'; });
+
+  function onSlider() {
+    curN = OctMath.azElToVec(Number(azSlider.value), Number(elSlider.value));
+    renderAll();
+  }
+  azSlider.addEventListener('input', onSlider);
+  elSlider.addEventListener('input', onSlider);
+
+  document.querySelectorAll('.probe-preset').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const parts = btn.dataset.vec.split(',').map(Number);
+      curN = OctMath.normalize3(parts[0], parts[1], parts[2]);
+      renderAll();
+    });
+  });
+
+  toggleGridBtn.addEventListener('click', () => {
+    showGrid = !showGrid;
+    toggleGridBtn.classList.toggle('active', showGrid);
+    toggleGridBtn.textContent = showGrid ? '经纬网格：开' : '经纬网格：关';
+    draw2D();
+  });
+
+  document.querySelectorAll('.bg-mode').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.bg-mode').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      bgMode = btn.dataset.mode;
+      document.getElementById('bgModeVal').textContent = bgMode === 'normal' ? '解码法线 RGB' : '原始 RG 通道';
+      draw2D();
+    });
+  });
+
+  window.addEventListener('resize', renderAll);
+  window.addEventListener('blog-theme-change', renderAll);
+  renderAll();
+})();
+
+/* ============================================================================
+ * 4. DEMO 3: QUANTIZATION ERROR HEATMAP & SPECULAR SPHERE LAB
+ * ==========================================================================*/
+(() => {
+  const errCanvas = document.getElementById('errorCanvas');
+  const sphCanvas = document.getElementById('specularCanvas');
+  const roughSlider = document.getElementById('roughSlider');
+  const lightAzSlider = document.getElementById('lightAzSlider');
+  const preciseBtn = document.getElementById('preciseBtn');
+
+  let bits = 6;
+  let precise = false;
+  let cmpMode = 'split';
+
+  function heatColor(t) {
+    const x = OctMath.clamp(t, 0, 1);
+    if (x < 0.33) {
+      const k = x / 0.33;
+      return [30 - k * 15, 41 + k * 77, 59 + k * 51];
+    } else if (x < 0.66) {
+      const k = (x - 0.33) / 0.33;
+      return [15 + k * 202, 118 + k * 1, 110 - k * 104];
+    } else {
+      const k = (x - 0.66) / 0.34;
+      return [217 + k * 8, 119 - k * 90, 6 + k * 66];
+    }
+  }
+
+  function computeStatsAndHeatmap() {
+    const pal = OctMath.getPalette();
+    const { ctx, w, h } = OctMath.setupCanvas(errCanvas);
+    ctx.clearRect(0, 0, w, h);
+
+    const maxScaleDeg = bits === 6 ? 4.5 : (bits === 8 ? 1.5 : (bits === 10 ? 0.40 : 0.01));
+    document.getElementById('errScaleLabel').textContent = `色标 0° → ${maxScaleDeg.toFixed(bits === 16 ? 3 : 2)}°`;
+
+    const gw = 160, gh = 110;
+    const off = document.createElement('canvas');
+    off.width = gw; off.height = gh;
+    const og = off.getContext('2d');
+    const img = og.createImageData(gw, gh);
+    const d = img.data;
+
+    let octSum = 0, octMax = 0, sphSum = 0, sphMax = 0, weightSum = 0;
+
+    for (let y = 0; y < gh; y++) {
+      const el = 90 - ((y + 0.5) / gh) * 180;
+      const cosEl = Math.max(0.01, Math.cos(el * Math.PI / 180));
+      for (let x = 0; x < gw; x++) {
+        const az = -180 + ((x + 0.5) / gw) * 360;
+        const n = OctMath.azElToVec(az, el);
+        const qOct = OctMath.quantizeOct(n, bits, precise);
+        const eOct = OctMath.angleErrorDeg(n, qOct);
+
+        const qSph = OctMath.quantizeSphere(n, bits);
+        const eSph = OctMath.angleErrorDeg(n, qSph);
+
+        octSum += eOct * cosEl;
+        sphSum += eSph * cosEl;
+        weightSum += cosEl;
+        if (eOct > octMax) octMax = eOct;
+        if (eSph > sphMax) sphMax = eSph;
+
+        const useSph = (cmpMode === 'split' && x >= gw / 2);
+        const err = useSph ? eSph : eOct;
+        const [r, g, b] = heatColor(err / maxScaleDeg);
+        const idx = (y * gw + x) * 4;
+        d[idx] = r; d[idx + 1] = g; d[idx + 2] = b; d[idx + 3] = 255;
+      }
+    }
+    og.putImageData(img, 0, 0);
+
+    const pad = 16;
+    const drawW = w - pad * 2;
+    const drawH = h - pad * 2;
+    ctx.drawImage(off, pad, pad, drawW, drawH);
+    ctx.strokeStyle = pal.secondary;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(pad, pad, drawW, drawH);
+
+    if (cmpMode === 'split') {
+      const midX = pad + drawW * 0.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(midX, pad);
+      ctx.lineTo(midX, pad + drawH);
+      ctx.stroke();
+
+      OctMath.drawAdaptiveLabel(ctx, w, h, pad + 10, pad + 26, '左: 八面体 | 右: 球面坐标', pal.primary);
+    } else {
+      OctMath.drawAdaptiveLabel(ctx, w, h, pad + 10, pad + 26, `八面体 ${bits}-bit 全向误差`, pal.primary);
+    }
+
+    const fmt = bits === 16 ? 4 : 3;
+    document.getElementById('statOctMean').textContent = `${(octSum / weightSum).toFixed(fmt)}°`;
+    document.getElementById('statOctMax').textContent  = `${octMax.toFixed(fmt)}°`;
+    document.getElementById('statSphMean').textContent = `${(sphSum / weightSum).toFixed(fmt)}°`;
+    document.getElementById('statSphMax').textContent  = `${sphMax.toFixed(fmt)}°`;
+  }
+
+  function drawSpecularSphere() {
+    const pal = OctMath.getPalette();
+    const { ctx, w, h } = OctMath.setupCanvas(sphCanvas);
+    ctx.clearRect(0, 0, w, h);
+
+    const rough = Number(roughSlider.value);
+    const lightAz = Number(lightAzSlider.value) * Math.PI / 180;
+    document.getElementById('roughVal').textContent = rough.toFixed(2);
+    document.getElementById('lightAzVal').textContent = `${lightAzSlider.value}°`;
+    document.getElementById('sphereLabel').textContent = `R${bits}G${bits}${precise ? '+精确量化' : ''} vs 浮点真值`;
+
+    const size = Math.min(w, h) - 24;
+    const res = Math.min(240, Math.max(140, Math.round(size)));
+    const off = document.createElement('canvas');
+    off.width = res; off.height = res;
+    const og = off.getContext('2d');
+    const img = og.createImageData(res, res);
+    const d = img.data;
+
+    const L = OctMath.normalize3(Math.sin(lightAz), 0.42, Math.cos(lightAz));
+    const V = [0, 0, 1];
+    const H = OctMath.normalize3(L[0] + V[0], L[1] + V[1], L[2] + V[2]);
+    const shininess = Math.pow(2 / Math.max(0.04, rough * rough) - 2, 0.9);
+    const half = res * 0.5;
+    const [bgR, bgG, bgB] = pal.bgRGB;
+
+    for (let py = 0; py < res; py++) {
+      const ny = 1 - (py + 0.5) / half;
+      for (let px = 0; px < res; px++) {
+        const nx = (px + 0.5) / half - 1;
+        const r2 = nx * nx + ny * ny;
+        const idx = (py * res + px) * 4;
+        if (r2 > 1) {
+          d[idx] = bgR; d[idx + 1] = bgG; d[idx + 2] = bgB; d[idx + 3] = 255;
+          continue;
+        }
+        const nz = Math.sqrt(Math.max(0, 1 - r2));
+        const trueN = [nx, ny, nz];
+        const N = (px < half) ? OctMath.quantizeOct(trueN, bits, precise) : trueN;
+
+        const ndl = Math.max(0, N[0] * L[0] + N[1] * L[1] + N[2] * L[2]);
+        const ndh = Math.max(0, N[0] * H[0] + N[1] * H[1] + N[2] * H[2]);
+        const spec = Math.pow(ndh, shininess) * 1.15;
+        const rim = Math.pow(1 - Math.max(0, N[2]), 3) * 0.18;
+
+        // 中性银灰金属球，贴合原站中性风格
+        const base = 0.08 + ndl * 0.36 + rim;
+        const rCol = Math.min(1, base + spec * 0.96);
+        const gCol = Math.min(1, base + spec * 0.96);
+        const bCol = Math.min(1, base * 1.04 + spec * 0.98);
+
+        d[idx]     = Math.round(Math.pow(rCol, 1 / 2.2) * 255);
+        d[idx + 1] = Math.round(Math.pow(gCol, 1 / 2.2) * 255);
+        d[idx + 2] = Math.round(Math.pow(bCol, 1 / 2.2) * 255);
+        d[idx + 3] = 255;
+      }
+    }
+    og.putImageData(img, 0, 0);
+
+    const ox = (w - size) * 0.5;
+    const oy = (h - size) * 0.5;
+    ctx.drawImage(off, ox, oy, size, size);
+
+    const midX = w * 0.5;
+    ctx.strokeStyle = pal.splitLine;
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(midX, oy);
+    ctx.lineTo(midX, oy + size);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    OctMath.drawAdaptiveLabel(ctx, w, h, ox + 8, oy + 24, `左: R${bits}G${bits} 量化 | 右: 浮点真值`, pal.primary);
+  }
+
+  function renderQuant() {
+    computeStatsAndHeatmap();
+    drawSpecularSphere();
+  }
+
+  document.querySelectorAll('.bits-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.bits-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      bits = Number(btn.dataset.bits);
+      renderQuant();
+    });
+  });
+
+  preciseBtn.addEventListener('click', () => {
+    precise = !precise;
+    preciseBtn.classList.toggle('active', precise);
+    preciseBtn.textContent = precise ? '精确 2×2 量化：开' : '精确 2×2 量化：关';
+    renderQuant();
+  });
+
+  document.querySelectorAll('.cmp-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.cmp-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      cmpMode = btn.dataset.cmp;
+      document.getElementById('cmpModeVal').textContent = cmpMode === 'split' ? '八面体 vs 球面' : '仅看八面体';
+      computeStatsAndHeatmap();
+    });
+  });
+
+  roughSlider.addEventListener('input', drawSpecularSphere);
+  lightAzSlider.addEventListener('input', drawSpecularSphere);
+  window.addEventListener('resize', renderQuant);
+  window.addEventListener('blog-theme-change', renderQuant);
+  renderQuant();
+})();
+
+/* ============================================================================
+ * 5. CODE TABS
+ * ==========================================================================*/
+(() => {
+  const hlsl = document.getElementById('codeHlsl');
+  const glsl = document.getElementById('codeGlsl');
+  document.querySelectorAll('.code-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.code-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const isHlsl = btn.dataset.lang === 'hlsl';
+      hlsl.style.display = isHlsl ? 'block' : 'none';
+      glsl.style.display = isHlsl ? 'none' : 'block';
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -12,9 +12,9 @@ taskkill /F /IM hugo.exe >nul 2>&1
 :: Auto-generate development config with project root path (for VS Code open button)
 set "ROOT_DIR=%CD:\=/%"
 if not exist "config\development" mkdir "config\development"
-(echo [params]
+(echo ignoreFiles = ['\.rdc$', '\.mp4$', '\.pdf$', 'SKILL\.md$']
+echo [params]
 echo   vscodeContentBase = '%ROOT_DIR%'
-echo ignoreFiles = ['\.rdc$', '\.mp4$', '\.pdf$']
 ) > "config\development\hugo.toml"
 
 python -X utf8 "%CD%\scripts\setup_winfs_protocol.py"

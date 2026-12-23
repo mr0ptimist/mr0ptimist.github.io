@@ -4,6 +4,7 @@ title = 'MrOptimist'
 theme = 'PaperMod'
 paginate = 20
 buildFuture = true
+ignoreFiles = ['SKILL\.md$']
 
 
 [params]

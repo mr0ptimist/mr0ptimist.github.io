@@ -1,5 +1,5 @@
 # Production-only config: ignore local-only content when building for deploy
-ignoreFiles = ["local/", "protect/"]
+ignoreFiles = ["local/", "protect/", 'SKILL\.md$']
 
 [params]
   mainSections = ['posts']
