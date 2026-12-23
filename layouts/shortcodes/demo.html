@@ -1,0 +1,18 @@
+{{- $id     := .Get "id" | default (printf "demo-%d" .Ordinal) -}}
+{{- $script := .Get "script" | default "demos.js" -}}
+{{- $title  := .Get "title" | default "" -}}
+
+<div class="idemo-mount" data-demo-id="{{ $id }}"{{ with $title }} data-demo-title="{{ . }}"{{ end }}></div>
+
+{{- $loadedKey := printf "idemo_loaded_%s" $script -}}
+{{- if not (.Page.Scratch.Get $loadedKey) -}}
+  {{- .Page.Scratch.Set $loadedKey true -}}
+  {{- $res := .Page.Resources.GetMatch $script -}}
+  {{- if $res -}}
+<script defer src="{{ $res.RelPermalink }}"></script>
+  {{- else if fileExists (printf "static/%s" $script) -}}
+<script defer src="/{{ $script }}"></script>
+  {{- else -}}
+    {{- errorf "demo shortcode: script %q not found in page bundle or static/" $script -}}
+  {{- end -}}
+{{- end -}}
