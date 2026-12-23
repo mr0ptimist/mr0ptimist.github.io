@@ -27,13 +27,11 @@
 
 /* ---- §1/§10：按压反馈（pointer-down 即时，release 后 100ms 回弹） ---- */
 button.collapse-all-btn,
-.header .width-toggle,
 .header .theme-toggle,
 .sort-bar .sort-btn {
   transition: transform 100ms ease-out, color 0.2s;
 }
 button.collapse-all-btn:active,
-.header .width-toggle:active,
 .header .theme-toggle:active,
 .sort-bar .sort-btn:active {
   transform: scale(0.93);
@@ -84,26 +82,13 @@ body .header {
   background: color-mix(in srgb, var(--theme) 72%, transparent);
 }
 
-/* 宽度调节弹窗卡片同样玻璃化 */
-body .width-panel-inner {
-  background: color-mix(in srgb, var(--theme) 72%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
-}
-
 /* ---- §14：兼容降级 ----
    不支持 backdrop-filter → 实底；用户减弱透明度 → 实底 */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   body .header { background: var(--theme); }
-  body .width-panel-inner { background: var(--theme); }
 }
 @media (prefers-reduced-transparency: reduce) {
   body .header {
-    background: var(--theme);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  body .width-panel-inner {
     background: var(--theme);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

@@ -66,17 +66,6 @@
             {{- $lsenabled := (or (not site.Params.disableThemeToggle) (and (not site.Params.disableLangToggle) (hugo.IsMultilingual))) }}
             {{- if $lsenabled }}
             <div class="logo-switches">
-                <button id="width-toggle" class="width-toggle" title="Adjust width" aria-label="Adjust width">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
-                        fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                        stroke-linejoin="round">
-                        <line x1="21" y1="3" x2="21" y2="21"></line>
-                        <line x1="3" y1="3" x2="3" y2="21"></line>
-                        <line x1="7" y1="12" x2="17" y2="12"></line>
-                        <polyline points="13 8 17 12 13 16"></polyline>
-                    </svg>
-                </button>
-
                 {{- if (not site.Params.disableThemeToggle) }}
                 <button id="theme-toggle" class="theme-toggle" accesskey="t" title="(Alt + T)" aria-label="Toggle theme">
                     <svg class="moon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
@@ -278,18 +267,5 @@
 {{- if and site.Params.vscodeContentBase .File (eq .Kind "page") (ne .Type "stats") }}
 <script src="{{ "vendor/html2canvas.min.js" | relURL }}"></script>
 <script src="{{ "vendor/modern-screenshot.min.js" | relURL }}"></script>
-<script src="{{ "js/page-shot.js" | relURL }}?v=22"></script>
+<script src="{{ "js/page-shot.js" | relURL }}?v=23"></script>
 {{- end }}
-
-
-<div id="width-panel" class="width-panel" style="display:none">
-    <div class="width-panel-inner">
-        <span class="width-label">文章</span>
-        <input type="range" id="width-slider" min="400" max="3000" value="2000" step="20" />
-        <span id="width-value" class="width-value">2000</span>
-        <span class="width-sep"></span>
-        <span class="width-label">TOC</span>
-        <input type="range" id="toc-width-slider" min="80" max="600" value="400" step="10" />
-        <span id="toc-width-value" class="width-value">400</span>
-    </div>
-</div>

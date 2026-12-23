@@ -25,7 +25,7 @@ Hugo 版本：0.160.1 extended。
 - **定制覆盖**：统一放在 `layouts/_partials/`、`layouts/`（根级模板）、`assets/css/extended/`、`archetypes/`
 - **客户端功能**（`layouts/_partials/extend_footer.html`）：
   - `##` 标题自动折叠为 details/summary，禁止手动包裹 `<details>` 标签
-  - 文章宽度 / TOC 宽度可拖拽滑块调整
+  - 拖动正文右边缘或左侧固定目录的右边缘调整宽度，当前标签页内记忆
   - TOC 自动过滤深层标题、高亮当前激活章节
 - **DDS/EXR 直接查看器**：浏览器端像素解码 + WebGL 显示，无需生成预览 PNG。详情见 `static/js/AGENTS.md`
 - **KaTeX 数学公式**：本地托管（`static/vendor/katex/`），全站加载。`$...$` 行内、`$$...$$` 块级，初始化在 `extend_footer.html`
@@ -37,7 +37,7 @@ Hugo 版本：0.160.1 extended。
 - **第三方库**：全部本地托管在 `static/vendor/`，零 CDN 依赖。版本和更新命令见 `static/vendor/AGENTS.md`
 - **树形列表视图**：`layouts/_partials/post_tree.html` 递归 partial，基于 Hugo `.Sections` 渲染文件夹层级。`list.html`（`/posts/`）和 `section/local.html`（`/local/`）均已接入。需在分组文件夹中添加 `_index.md`（含 `title`）使其成为 Hugo section。样式：`assets/css/extended/post-tree.css`
 - **缩略图预览**：树形视图中自动提取每篇文章首张图片（DDS/EXR/PNG/JPG/WebP），DDS/EXR 由 `image-viewer.js` 转为 canvas 显示
-- **自定义头部**：`layouts/_partials/header.html`（主题切换、宽度控制、文章字数/图数/文件夹大小、VS Code/资源管理器/Claude Code 快捷按钮）；`article_folder_size.html` 递归统计 Page Bundle 的全部文件，包含 Hugo 忽略的附件。
+- **自定义头部**：`layouts/_partials/header.html`（主题切换、文章字数/图数/文件夹大小、VS Code/资源管理器/Claude Code 快捷按钮）；`article_folder_size.html` 递归统计 Page Bundle 的全部文件，包含 Hugo 忽略的附件。
 - **本地文章生成**：`static/js/publish-local.js` 配置面板调用 `scripts/local_publish_server.py` 的本机 HTTP 服务（1314），由 `serve_启动预览.bat` 与 Hugo 一起运行；DDS/EXR 转 PNG 后，按所选 public / protect 整包生成到 `content/posts/` / `content/protect/`，只覆盖所选目标。protect 由 Git 忽略并从生产构建排除，详见 `scripts/README-publish-local.md`。
 - **快捷按钮协议链**：按钮走 `winfs:`/`cc:`/`cca:` 自定义协议，兼容旧 `postpub:` 入口。注册表（`HKCU\Software\Classes\{winfs,cc,cca,postpub}`）只指向 `pythonw.exe` 和 `%LOCALAPPDATA%\GithubIO\protocols\protocol-relay.py`——由 `scripts/setup_winfs_protocol.py` 拷贝安装，**注册表里不含任何项目路径**；中继在点击时从 URL 载荷（由 `serve_启动预览.bat` 每次 serve 写入 `config/development/hugo.toml` 的 `vscodeContentBase` 生成）向上找 `hugo.toml` 定位项目根，再转发给 `scripts/dev_actions.py`。Claude 用 Python 控制台调用原生 `claude.exe`，模型与 `prompts.json` 沿用现有配置。项目搬家后无需重新注册协议——**勿把绝对路径写回注册表或脚本**
 - Hugo server 在 watch 模式下自动重载，无需手动重启

@@ -75,78 +75,84 @@
 
 <script>
 (function(){
-  var widthPanel = document.getElementById('width-panel');
-  var widthSlider = document.getElementById('width-slider');
-  var widthValue = document.getElementById('width-value');
-  var widthToggle = document.getElementById('width-toggle');
-  var mainEl = document.querySelector('.main');
-  var navEl = document.querySelector('.header-nav');
+  var main = document.querySelector('.main');
+  if (!main) return;
+  var nav = document.querySelector('.header-nav');
+  var toc = document.querySelector('details.toc');
+  var sidebar = false;
 
-  function adjustMainMargin() {
-    if (!mainEl) return;
-    var toc = document.querySelector('details.toc');
-    var tocW = 220;
-    if (toc && toc.style.width) tocW = parseFloat(toc.style.width);
-    mainEl.style.marginLeft = toc && getComputedStyle(toc).position === 'fixed' ? (10 + tocW) + 'px' : 'auto';
-    mainEl.style.marginRight = 'auto';
-    if (navEl) {
-      navEl.style.maxWidth = mainEl.style.maxWidth;
-      navEl.style.marginLeft = mainEl.style.marginLeft;
-      navEl.style.marginRight = mainEl.style.marginRight;
+  function createHandle(label, key, fallback, min, max, step) {
+    var handle = document.createElement('div');
+    handle.className = 'width-handle';
+    handle.tabIndex = 0;
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'vertical');
+    handle.setAttribute('aria-label', label);
+    handle.setAttribute('aria-valuemin', min);
+    document.body.appendChild(handle);
+
+    var control = { handle: handle, width: Number(sessionStorage.getItem(key)) || fallback };
+    var startX, startWidth;
+
+    function resize(width) {
+      control.width = Math.max(min, Math.min(control.limit, Math.round(width)));
+      layout();
+      sessionStorage.setItem(key, control.width);
     }
+
+    handle.onpointerdown = function(e) {
+      if (e.button !== 0 || !e.isPrimary) return;
+      startX = e.clientX;
+      startWidth = control.current;
+      handle.setPointerCapture(e.pointerId);
+      handle.classList.add('dragging');
+    };
+    handle.onpointermove = function(e) {
+      if (!handle.hasPointerCapture(e.pointerId)) return;
+      resize(startWidth + (e.clientX - startX) * (sidebar ? 1 : 2)); // 居中时两侧同步伸缩
+    };
+    handle.onlostpointercapture = function() {
+      handle.classList.remove('dragging');
+    };
+    handle.onkeydown = function(e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      resize(control.current + (e.key === 'ArrowLeft' ? -step : step));
+    };
+    control.place = function(left, available) {
+      control.limit = Math.max(min, Math.min(max, available));
+      control.current = Math.min(control.width, control.limit);
+      handle.style.left = left + 'px';
+      handle.setAttribute('aria-valuemax', control.limit);
+      handle.setAttribute('aria-valuenow', control.current);
+    };
+    return control;
   }
 
-  var saved = sessionStorage.getItem('blog_width');
-  if (saved && mainEl) {
-    mainEl.style.maxWidth = saved + 'px';
-    widthSlider.value = saved;
-    widthValue.textContent = saved;
-  } else if (mainEl) {
-    mainEl.style.maxWidth = widthSlider.value + 'px';
+  var article = createHandle('正文宽度', 'blog_width', 2000, 400, 3000, 20);
+  var contents = toc && createHandle('目录宽度', 'blog_toc_width', 400, 80, 600, 10);
+
+  if (contents) contents.handle.classList.add('toc-width-handle');
+
+  function layout() {
+    sidebar = toc && getComputedStyle(toc).position === 'fixed';
+    var offset = sidebar ? 10 + contents.width : 0;
+    if (toc) {
+      toc.style.width = sidebar ? contents.width + 'px' : '';
+      contents.handle.hidden = !sidebar;
+      contents.place(offset, 600);
+    }
+    main.style.maxWidth = article.width + 'px';
+    main.style.marginLeft = sidebar ? offset + 'px' : 'auto';
+    if (nav) {
+      nav.style.maxWidth = main.style.maxWidth;
+      nav.style.marginLeft = main.style.marginLeft;
+    }
+    article.place(main.getBoundingClientRect().right - 16, document.documentElement.clientWidth - offset);
   }
-  adjustMainMargin();
-  window.addEventListener('resize', adjustMainMargin);
 
-  if (widthToggle) {
-    widthToggle.addEventListener('click', function() {
-      widthPanel.style.display = widthPanel.style.display === 'flex' ? 'none' : 'flex';
-    });
-  }
-
-  widthSlider.addEventListener('input', function() {
-    var v = widthSlider.value;
-    widthValue.textContent = v;
-    if (mainEl) mainEl.style.maxWidth = v + 'px';
-    adjustMainMargin();
-    sessionStorage.setItem('blog_width', v);
-  });
-
-  widthPanel.addEventListener('click', function(e) {
-    if (e.target === widthPanel) widthPanel.style.display = 'none';
-  });
-
-  // TOC width slider
-  var tocWidthSlider = document.getElementById('toc-width-slider');
-  var tocWidthValue = document.getElementById('toc-width-value');
-  var tocEl = document.querySelector('details.toc');
-
-  var savedToc = sessionStorage.getItem('blog_toc_width');
-  if (savedToc && tocEl) {
-    tocEl.style.width = savedToc + 'px';
-    tocWidthSlider.value = savedToc;
-    tocWidthValue.textContent = savedToc;
-  } else if (tocEl) {
-    tocEl.style.width = tocWidthSlider.value + 'px';
-  }
-  adjustMainMargin();
-
-  tocWidthSlider.addEventListener('input', function() {
-    var v = tocWidthSlider.value;
-    tocWidthValue.textContent = v;
-    if (tocEl) tocEl.style.width = v + 'px';
-    adjustMainMargin();
-    sessionStorage.setItem('blog_toc_width', v);
-  });
+  layout();
+  window.addEventListener('resize', layout);
 })();
 </script>
 

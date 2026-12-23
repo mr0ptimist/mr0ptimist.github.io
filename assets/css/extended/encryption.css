@@ -26,64 +26,61 @@
   scroll-margin-top: 70px;
 }
 
-.width-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: none;
-  color: var(--primary);
-  cursor: pointer;
-  padding: 4px;
-}
-
-.width-toggle:hover {
-  color: var(--accent);
-}
-
-/* Width panel */
-.width-panel {
+.width-handle {
   position: fixed;
-  inset: 0;
-  z-index: 999;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0,0,0,0.4);
-}
-
-.width-panel-inner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--theme);
-  padding: 16px 24px;
-  border-radius: 8px;
-  box-shadow: 0 4px 24px rgba(0,0,0,0.2);
-}
-
-.width-label {
+  top: 80px;
+  bottom: 20px;
+  width: 16px;
+  z-index: 11;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
   color: var(--secondary);
-  font-size: 14px;
 }
 
-.width-panel-inner input[type="range"] {
-  width: 200px;
-  accent-color: var(--accent);
+.width-handle::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  height: 44px;
+  transform: translateY(-50%);
+  width: 4px;
+  border-radius: 4px;
+  background: currentColor;
+  opacity: .45;
 }
 
-.width-sep {
-  width: 1px;
-  height: 20px;
-  background: var(--border);
-  margin: 0 4px;
+.width-handle:is(:hover, :focus-visible, .dragging)::before {
+  height: 100%;
+  width: 2px;
+  left: 7px;
+  background: var(--accent, #438de8);
+  opacity: 1;
 }
 
-.width-value {
-  color: var(--primary);
-  font-size: 14px;
-  min-width: 36px;
-  text-align: right;
+.width-handle:is(:hover, :focus-visible, .dragging)::after {
+  content: attr(aria-label) " " attr(aria-valuenow) "px";
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--theme);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.toc-width-handle::after {
+  left: 20px;
+  right: auto;
+}
+
+@media print, (max-width: 400px) {
+  .width-handle { display: none; }
 }
 
 /* Side TOC - float in left margin, no impact on content width */

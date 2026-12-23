@@ -515,6 +515,7 @@
     return prep.then(function () {
 
       // ---- 2. 临时样式与结构适配 ----
+      qsa('.width-handle').forEach(function(el) { setStyle(el, 'display', 'none'); });
       var ignored = [];
       function ignoreEl(el) { if (el) ignored.push(el); }
 
@@ -522,7 +523,6 @@
         if (opts.mode !== 'screen') {
           ignoreEl(qs('details.toc'));
           qsa('.top-link').forEach(ignoreEl);
-          var wp = qs('.width-panel'); if (wp) ignoreEl(wp);
         }
         if (opts.mode === 'page' && opts.hideToc) {
           var main = qs('.main');
@@ -547,9 +547,6 @@
           setStyle(header, 'backdropFilter', 'none');
           setStyle(header, 'webkitBackdropFilter', 'none');
         }
-        var wpi = qs('.width-panel-inner');
-        if (wpi && themeCol) { setStyle(wpi, 'background', themeCol); }
-
         // 查看器 canvas → dataURL img（含角标合成）；mermaid svg → dataURL img
         pushUndo(rasterizeCanvases(opts.mode === 'screen', !opts.clean));
         // 行内 code：保持原生文本布局，仅叠约定点药丸背景层（零叠字/换行风险）
